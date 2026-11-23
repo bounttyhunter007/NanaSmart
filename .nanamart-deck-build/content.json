@@ -1,0 +1,599 @@
+{
+  "builder": {
+    "title": "Builder",
+    "origin": "Criação · código do NanaSmart",
+    "lead": "O chat monta o texto da IA em etapas.",
+    "media": 1,
+    "proof": [
+      [
+        "gemini_api/prompt_director.py",
+        [
+          [
+            7,
+            9
+          ],
+          [
+            16,
+            18
+          ]
+        ],
+        [
+          8,
+          17,
+          18
+        ]
+      ],
+      [
+        "gemini_api/prompt_builder_pattern.py",
+        [
+          [
+            98,
+            100
+          ]
+        ],
+        [
+          99,
+          100
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A view pede o prompt",
+        "O chat entrega o contexto e a pergunta à rotina que prepara o texto."
+      ],
+      [
+        "O diretor ordena os blocos",
+        "A receita acrescenta contexto, alertas, ordens, telemetria e a pergunta."
+      ],
+      [
+        "O builder junta tudo",
+        "build() reúne os blocos e devolve um objeto Prompt."
+      ]
+    ],
+    "demo": "Chat flutuante › Geral\nEnviar uma pergunta sobre os equipamentos.",
+    "paths": [
+      [
+        "gemini_api/prompt_builder.py",
+        "142–144 · cria o builder e chama a receita"
+      ],
+      [
+        "gemini_api/views.py",
+        "219–223 e 265–268 · liga o chat à montagem"
+      ]
+    ],
+    "notes": "Fala sugerida (35 s). “No chat, a IA precisa da pergunta e de dados do sistema. Aqui, o diretor é a receita. Cada chamada acrescenta um bloco ao builder. No final, build junta os blocos e entrega o texto que será enviado à IA.” Aponte primeiro para com_contexto e com_pergunta, depois para o join. O trecho salta as linhas que adicionam ordens e KPIs. Chat, análise de ordens e financeiro escolhem receitas diferentes. A separação entre receita e formatação tem valor. A interface abstrata e a classe do diretor podem ser simplificadas se continuar existindo um único montador.\n\nNa interface\nFrontATT/app.js:2886–2890 e 2943; getChatEndpointPath e sendChatMessage usam POST /api/gemini/chat/ no modo Geral."
+  },
+  "factory": {
+    "title": "Factory Method",
+    "origin": "Criação · código do NanaSmart",
+    "lead": "O formato escolhido define qual exportador é criado.",
+    "media": 2,
+    "proof": [
+      [
+        "exportacao/utils/creators.py",
+        [
+          [
+            9,
+            9
+          ],
+          [
+            12,
+            13
+          ],
+          [
+            28,
+            30
+          ]
+        ],
+        [
+          13,
+          29,
+          30
+        ]
+      ],
+      [
+        "exportacao/views.py",
+        [
+          [
+            50,
+            51
+          ]
+        ],
+        [
+          50,
+          51
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A tela envia o formato",
+        "Ao escolher PDF, a view entrega o nome do formato à fábrica."
+      ],
+      [
+        "O criador entrega o objeto",
+        "O registro liga pdf a CriadorExportadorPDF. Seu método cria o ExportadorPDF."
+      ],
+      [
+        "A view usa o mesmo método",
+        "exportar() recebe título, colunas e linhas para qualquer formato."
+      ]
+    ],
+    "demo": "Equipamentos › Exportar › PDF\nA mesma ação oferece CSV e Excel.",
+    "paths": [
+      [
+        "exportacao/utils/exporter_factory.py",
+        "15–20 · localiza o criador"
+      ],
+      [
+        "exportacao/utils/__init__.py",
+        "8–10 · registra os três formatos"
+      ],
+      [
+        "exportacao/utils/pdf_exporter.py",
+        "20–24 · implementação de PDF"
+      ]
+    ],
+    "notes": "Fala sugerida (35 s). “Quando escolho PDF, a página chama a exportação com esse formato. Pelo registro, o sistema encontra o criador de PDF. O método criar_exportador devolve o objeto correspondente. A view só chama exportar, que todos os formatos oferecem.” O contrato está em exportacao/utils/base_exporter.py, linhas 4–7, e o criador base em creators.py, linhas 9–15. A evidência de Factory Method está na especialização de criar_exportador, com um criador por formato. Se todos continuarem apenas instanciando a classe concreta, um mapa direto de formatos para exportadores simplificaria o backend e substituiria essa implementação GoF.\n\nNa interface\nFrontATT/app.js:2448, exportData. Exemplo: GET /api/exportar/equipamentos/pdf/. A rota está em exportacao/urls.py:18–20."
+  },
+  "adapter": {
+    "title": "Adapter",
+    "origin": "Estrutura · código do NanaSmart",
+    "lead": "O adaptador traduz a conversa para o SDK do Gemini.",
+    "media": 4,
+    "proof": [
+      [
+        "gemini_api/adapters.py",
+        [
+          [
+            73,
+            78
+          ],
+          [
+            87,
+            92
+          ]
+        ],
+        [
+          74,
+          76,
+          87,
+          92
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "O backend passa a pergunta",
+        "As rotas enviam texto, instruções e, quando disponível, o histórico."
+      ],
+      [
+        "O adaptador traduz a entrada",
+        "GeminiAdapter empacota a pergunta como Content e Part, tipos exigidos pelo SDK."
+      ],
+      [
+        "Texto e modelo voltam à aplicação",
+        "O retorno do SDK vira a dupla usada pela view para responder à tela."
+      ]
+    ],
+    "demo": "Chat flutuante ou Ordens de serviço › Analisar OS",
+    "paths": [
+      [
+        "gemini_api/adapters.py",
+        "8–24 e 112–114 · contrato e ponto de criação"
+      ],
+      [
+        "gemini_api/cliente.py",
+        "18–31 · repassa a chamada ao adaptador"
+      ],
+      [
+        "gemini_api/views.py",
+        "225–231 · chama a função de geração"
+      ]
+    ],
+    "notes": "Fala sugerida (35 s). “O chat passa uma pergunta em texto. A biblioteca do Gemini espera uma mensagem com papel e partes. Esta classe faz essa tradução. Na volta, entrega o texto da resposta e o nome do modelo.” Mostre Content, Part e response.text. A configuração e o tratamento de falhas ficam no mesmo adaptador. O contrato já separa a aplicação do SDK. Uma classe para cada provedor só faz sentido quando novos provedores forem integrados.\n\nNa interface\nFrontATT/app.js:1064, analyzeOrder. A análise individual segue para POST /api/ordens-servico/{id}/analise-ia/. A view usa generate_content em manutencao/views.py:69–77."
+  },
+  "observer": {
+    "title": "Observer",
+    "origin": "Comportamento · sinais do Django + receptor do NanaSmart",
+    "lead": "Ao salvar uma nova leitura, o sistema dispara duas verificações.",
+    "media": 8,
+    "proof": [
+      [
+        "telemetria/signals.py",
+        [
+          [
+            9,
+            14
+          ]
+        ],
+        [
+          9,
+          11,
+          13,
+          14
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "O Django emite post_save",
+        "O sinal sai após o salvamento do modelo Telemetria."
+      ],
+      [
+        "O receptor confere a leitura",
+        "O tratamento exige leitura nova, sensor ativo e salvamento normal."
+      ],
+      [
+        "Dois serviços são acionados",
+        "Um verifica tendências do sensor. O outro verifica limites da leitura."
+      ]
+    ],
+    "demo": "Telemetria › Registrar leitura\nConsulte Tendências ou Alertas conforme o resultado.",
+    "paths": [
+      [
+        "telemetria/apps.py",
+        "8–9 · carrega os receptores na inicialização"
+      ],
+      [
+        "telemetria/predictive_service.py",
+        "análise e alertas de tendência"
+      ],
+      [
+        "telemetria/limit_service.py",
+        "verificação de limites e alertas"
+      ]
+    ],
+    "notes": "Fala sugerida (40 s). “Depois que uma leitura é salva, o Django avisa por meio de post_save. O nosso receptor escuta esse aviso. Se a leitura for nova e o sensor estiver ativo, ele chama dois serviços. Eles avaliam se há motivo para atualizar o acompanhamento ou abrir um alerta.” Mostre o decorador, a guarda e as duas chamadas. O sinal participa da operação de salvamento e, neste caso, o receptor é síncrono. O evento também pode ocorrer por caminhos que usem save fora da tela. Se todos os pontos de entrada passarem por um único serviço, uma chamada explícita seria uma alternativa para reduzir os efeitos implícitos. Fonte Django 5.2: https://docs.djangoproject.com/en/5.2/ref/signals/#post-save\n\nNa interface\nFrontATT/app.js:2107 e 2161, saveItem. A criação usa POST /api/telemetria/leituras/. O caminho está em telemetria/urls.py:9."
+  },
+  "singleton": {
+    "title": "Singleton",
+    "origin": "Criação · reutilização por nome no Python",
+    "lead": "O Python reutiliza um logger com o mesmo nome no processo.",
+    "media": 3,
+    "proof": [
+      [
+        "manutencao/views.py",
+        [
+          [
+            20,
+            20
+          ],
+          [
+            23,
+            23
+          ],
+          [
+            76,
+            77
+          ]
+        ],
+        [
+          23,
+          77
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A API pede o logger do módulo",
+        "__name__ identifica manutencao.views nesta chamada."
+      ],
+      [
+        "O Python reaproveita a instância",
+        "Chamadas a getLogger com o mesmo nome retornam o mesmo objeto naquele processo."
+      ],
+      [
+        "O logger registra a falha",
+        "Quando a chamada da IA falha no bloco try, logger.exception registra o erro com o ID da OS."
+      ]
+    ],
+    "demo": "Ordens de serviço › Analisar OS\nO exemplo é visível no log do backend em caso de erro.",
+    "paths": [
+      [
+        "manutencao/views.py",
+        "59–81 · fluxo da análise de uma OS"
+      ],
+      [
+        "Python · logging.getLogger",
+        "gerencia o registro de loggers por nome"
+      ]
+    ],
+    "notes": "Fala sugerida (30 s). “Aqui a aplicação pede ao Python o logger deste módulo. Se o mesmo nome for solicitado de novo neste processo, o Python devolve o mesmo objeto. Na análise de uma ordem, esse logger registra o erro para a equipe investigar.” Use a expressão “comportamento de Singleton por nome” ou “instância compartilhada por nome”. Nomes diferentes podem ter instâncias diferentes e outros processos têm seus próprios loggers. Fonte oficial: https://docs.python.org/pt-br/3/library/logging.html#logging.getLogger\n\nNa interface\nFrontATT/app.js:1064, analyzeOrder. Mostre a localização da linha 77 no editor, sem precisar provocar um erro durante a apresentação."
+  },
+  "composite": {
+    "title": "Composite",
+    "origin": "Estrutura · árvore de condições do ORM do Django",
+    "lead": "O Django agrupa condições para filtrar as ordens do técnico.",
+    "media": 6,
+    "proof": [
+      [
+        "manutencao/visibility.py",
+        [
+          [
+            13,
+            18
+          ]
+        ],
+        [
+          15,
+          17
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "O filtro começa pela empresa",
+        "O técnico só enxerga ordens de equipamentos da própria empresa."
+      ],
+      [
+        "Cada Q descreve uma condição",
+        "Uma condição procura ordens atribuídas ao técnico. A outra procura ordens sem responsável."
+      ],
+      [
+        "O ORM combina os filtros",
+        "O operador | forma o grupo OU. A ordem também precisa pertencer à empresa."
+      ]
+    ],
+    "demo": "Ordens de serviço › lista como técnico\nAparecem as suas OS e as sem responsável da empresa.",
+    "paths": [
+      [
+        "manutencao/views.py",
+        "149 · aplica o escopo na consulta de OS"
+      ],
+      [
+        "Django ORM · Q",
+        "combina condições em uma árvore de consulta"
+      ]
+    ],
+    "notes": "Fala sugerida (35 s). “Uma ordem precisa ser da empresa do técnico. Dentro dessa empresa, ela entra se estiver atribuída a ele ou se estiver sem responsável. Cada Q é uma condição e a barra vertical junta duas condições com OU. O Django usa uma árvore para combinar grupos e condições.” Aponte para a linha da empresa e para o grupo Q. Para classificar como Composite, mencione que a estrutura de árvore é fornecida pelo ORM. No Django 5.2.12 do repositório, Q herda de tree.Node em .deps/django/db/models/query_utils.py:39. Fonte oficial: https://docs.djangoproject.com/en/5.2/topics/db/queries/#complex-lookups-with-q-objects\n\nNa interface\nFrontATT/app.js:1160, fetchOrdens. A lista consulta /api/ordens-servico/."
+  },
+  "iterator": {
+    "title": "Iterator",
+    "origin": "Comportamento · QuerySet do Django e for do Python",
+    "lead": "A análise percorre as leituras uma a uma.",
+    "media": 7,
+    "proof": [
+      [
+        "telemetria/trend_analysis.py",
+        [
+          [
+            45,
+            51
+          ],
+          [
+            69,
+            70
+          ]
+        ],
+        [
+          45,
+          46,
+          69,
+          70
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A consulta ordena as leituras",
+        "O banco entrega valor e horário das observações mais recentes primeiro."
+      ],
+      [
+        "O for pede a próxima leitura",
+        "iterator() percorre a consulta sem preencher o cache normal do QuerySet."
+      ],
+      [
+        "A seleção pode parar cedo",
+        "O laço para ao atingir a quantidade da amostra e a duração mínima."
+      ]
+    ],
+    "demo": "Tendências › diagnóstico de sensor\nO backend usa a amostra para calcular o diagnóstico.",
+    "paths": [
+      [
+        "telemetria/trend_analysis.py",
+        "132–138 · consulta e seleção da amostra"
+      ],
+      [
+        "Django ORM · QuerySet.iterator()",
+        "lotes de leitura e iteração sem cache do QuerySet"
+      ]
+    ],
+    "notes": "Fala sugerida (35 s). “Quando há muitas medições, o código pode tratar uma leitura por vez. O próprio Django oferece o iterador. A análise pega horário e valor, descarta valores inválidos e continua até ter quantidade e duração suficientes, ou até acabar a consulta.” O valor 500 é o chunk_size pedido ao Django. O total de leituras examinadas pode ser maior ou menor. O modo de entrega dos lotes depende do banco e do driver. Fonte oficial: https://docs.djangoproject.com/en/5.2/ref/models/querysets/#iterator\n\nNa interface\nFrontATT/app.js:1722–1727, fetchTrends. A tela usa GET /api/telemetria/tendencias/."
+  },
+  "facade": {
+    "title": "Facade",
+    "origin": "Apêndice · estrutura · código do NanaSmart",
+    "lead": "A view pede o contexto da IA por um único ponto.",
+    "media": 5,
+    "proof": [
+      [
+        "gemini_api/facades.py",
+        [
+          [
+            7,
+            11
+          ]
+        ],
+        [
+          8,
+          10,
+          11
+        ]
+      ],
+      [
+        "gemini_api/views.py",
+        [
+          [
+            233,
+            237
+          ]
+        ],
+        [
+          234,
+          236
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A view escolhe se vai incluir custos",
+        "A classe financeira ativa requires_financial_summary."
+      ],
+      [
+        "A fachada reúne os dados",
+        "build_base_context prepara os dados comuns. A opção financeira acrescenta o resumo de custos."
+      ],
+      [
+        "A view recebe um contexto pronto",
+        "O resultado é usado na montagem do prompt."
+      ]
+    ],
+    "demo": "Chat flutuante › Geral ou Financeiro",
+    "paths": [
+      [
+        "gemini_api/context_service.py",
+        "consultas de contexto e resumo financeiro"
+      ],
+      [
+        "gemini_api/views.py",
+        "308–310 · ativa o resumo financeiro"
+      ]
+    ],
+    "notes": "Se perguntarem (30 s). “O chat usa uma única entrada para receber o contexto. A fachada chama os serviços de dados e acrescenta o resumo financeiro quando a view pede.” Ela tem pouca lógica própria hoje. Uma função no serviço poderia manter a entrada única com uma camada a menos. No roteiro oral, os outros exemplos de IA já mostram o caminho do prompt à integração.\n\nNa interface\nFrontATT/app.js:2886–2890 e 2943, seleção entre os modos Geral e Financeiro."
+  },
+  "strategy": {
+    "title": "Strategy",
+    "origin": "Apêndice · comportamento · código do NanaSmart",
+    "lead": "A permissão delega a decisão para uma política.",
+    "media": 9,
+    "proof": [
+      [
+        "accounts/permissions.py",
+        [
+          [
+            62,
+            64
+          ]
+        ],
+        [
+          63,
+          64
+        ]
+      ],
+      [
+        "accounts/permission_policies.py",
+        [
+          [
+            31,
+            35
+          ]
+        ],
+        [
+          31,
+          34
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "O DRF consulta a permissão",
+        "CriteriosCriticidadeViewSet usa IsGestorOrReadOnly."
+      ],
+      [
+        "A permissão escolhe uma política",
+        "A chave gestor_or_readonly seleciona uma das regras com o método can_access."
+      ],
+      [
+        "A política decide pelo perfil e ação",
+        "O técnico pode consultar os critérios. Gestores e admins podem cadastrar uma revisão."
+      ]
+    ],
+    "demo": "Equipamentos › detalhes › Consultar critérios da empresa",
+    "paths": [
+      [
+        "accounts/permission_policies.py",
+        "26–37 e 57–70 · regra e registro"
+      ],
+      [
+        "ativos/views.py",
+        "79–81 · a view de critérios aplica a permissão"
+      ]
+    ],
+    "notes": "Se perguntarem (35 s). “A view consulta uma permissão do DRF. Essa permissão delega à política que sabe quais perfis podem ler ou escrever. Outras permissões escolhem outras políticas, usando o mesmo contrato.” A estratégia é escolhida pela classe de permissão, via nome fixo. A regra rejeita usuário sem autenticação e perfis fora de admin, gestor ou técnico. GET, HEAD e OPTIONS passam nessa regra após o filtro de perfil. Se continuar uma correspondência fixa por permissão, funções compartilhadas ou classes de permissão do próprio DRF podem reduzir a indireção. Preserve a regra de escopo da empresa e o comportamento por ação ao refatorar. A tela de detalhes de equipamento abre a consulta dos critérios da empresa. A política mostrada protege o endpoint de critérios. A API principal de equipamentos usa outra classe de permissão.\n\nNa interface\nFrontATT/app.js:1223 e 1228–1235, consulta e publicação de critérios. ativos/urls.py:14 registra a rota /api/criterios-criticidade/."
+  },
+  "template": {
+    "title": "Template Method",
+    "origin": "Apêndice · comportamento · código do NanaSmart sobre DRF",
+    "lead": "A mesma sequência de atendimento serve a vários endpoints de IA.",
+    "media": 10,
+    "proof": [
+      [
+        "gemini_api/views.py",
+        [
+          [
+            253,
+            253
+          ],
+          [
+            256,
+            256
+          ],
+          [
+            259,
+            260
+          ]
+        ],
+        [
+          253,
+          256,
+          259
+        ]
+      ],
+      [
+        "gemini_api/views.py",
+        [
+          [
+            319,
+            320
+          ]
+        ],
+        [
+          319,
+          320
+        ]
+      ]
+    ],
+    "steps": [
+      [
+        "A classe base atende a requisição",
+        "post valida a entrada, verifica o acesso e prepara o contexto."
+      ],
+      [
+        "Uma etapa pode mudar",
+        "get_prompt monta a solicitação. No endpoint financeiro, a subclasse fornece o prompt de custos."
+      ],
+      [
+        "A base conclui o atendimento",
+        "Ela chama a IA e devolve o texto e o modelo na resposta da API."
+      ]
+    ],
+    "demo": "Chat flutuante › Financeiro\nO roteiro comum também atende o chat geral.",
+    "paths": [
+      [
+        "gemini_api/views.py",
+        "239–262 · sequência comum em GeminiBaseView"
+      ],
+      [
+        "gemini_api/views.py",
+        "308–328 · GeminiFinanceView personaliza etapas"
+      ],
+      [
+        "gemini_api/urls.py",
+        "16–20 · rotas de IA"
+      ]
+    ],
+    "notes": "Se perguntarem (35 s). “Os endpoints de IA seguem o mesmo roteiro. A classe base chama self.get_prompt. Na análise financeira, a própria subclasse decide qual prompt devolver. O restante da chamada continua na classe base.” O acesso financeiro tem regra própria. Template Method organiza o que acontece na requisição. Builder organiza as partes de um texto dentro de uma etapa. A base comum tem valor porque evita duplicação entre endpoints, e os pontos personalizados merecem ficar no apêndice para abreviar a apresentação. O DRF também orquestra o despacho da requisição em APIView, mecanismo que pode ser citado como outra evidência do mesmo padrão. Fonte: .deps/rest_framework/views.py, APIView.dispatch.\n\nNa interface\nFrontATT/app.js:2886–2890, modo Financeiro. POST /api/gemini/gestao/financeira/."
+  }
+}
