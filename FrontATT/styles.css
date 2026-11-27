@@ -5304,3 +5304,425 @@ html.light-mode .os-sensor-meter.is-alert-low .os-meter-val, html.light-mode .os
   .os-ai-two-col { grid-template-columns:1fr; }
   .os-ai-checklist li label { flex-wrap:wrap; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   UX REDESIGN: EQUIPAMENTOS, TELEMETRIA E LOCALIZAÇÕES
+   Alinhado ao padrão visual do Dashboard e Ordens de Serviço
+═══════════════════════════════════════════════════════════════════════ */
+
+/* ─ Shared search wrap & typography helpers ─ */
+.asset-search-wrap { position:relative; flex:1 1 240px; min-width:200px; display:flex; align-items:center; }
+.asset-search-icon { position:absolute; left:12px; font-size:13px; color:var(--t4); pointer-events:none; line-height:1; }
+.asset-search-wrap .filter-input { width:100%; padding-left:34px; margin:0; }
+.is-mono { font-family:var(--mono) !important; font-variant-numeric:tabular-nums; }
+
+/* ───────────────────────────────────────────────────
+   1. TELA DE EQUIPAMENTOS & MODAL DE DETALHE
+─────────────────────────────────────────────────── */
+.assets-page { max-width:1480px; margin:0 auto; display:grid; gap:18px; }
+.assets-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.assets-heading h1 { font:600 clamp(22px,2.2vw,30px)/1.25 var(--body); letter-spacing:-.6px; color:var(--t1); margin:4px 0 6px; }
+.assets-heading p { color:var(--t3); font-size:13px; line-height:1.55; margin:0; max-width:680px; }
+.assets-heading .dashboard-eyebrow { font-size:10px; letter-spacing:1.8px; color:var(--t4); margin:0; }
+.assets-heading-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+
+.asset-triage-strip { display:flex; flex-wrap:wrap; gap:10px; }
+.asset-triage-chip {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:14px;
+  min-width:142px; padding:10px 14px; border:1px solid var(--edge); border-radius:10px;
+  background:var(--s2); color:var(--t2); font:500 12px/1.3 var(--body); cursor:pointer;
+  transition:border-color .15s, background .15s, transform .15s;
+}
+.asset-triage-chip:hover { border-color:var(--wire); background:var(--s3); transform:translateY(-1px); }
+.asset-triage-chip strong { font:700 16px/1 var(--mono); color:var(--t1); font-variant-numeric:tabular-nums; }
+.asset-triage-chip.active { border-color:var(--ice); background:color-mix(in srgb,var(--ice) 12%,var(--s2)); color:var(--t1); }
+.asset-triage-chip.is-mint strong { color:var(--mint); }
+.asset-triage-chip.is-warn strong { color:var(--warn); }
+.asset-triage-chip.is-danger strong { color:var(--danger); }
+
+.asset-toolbar {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px;
+  padding:12px 14px; margin:0; background:var(--s2); border:1px solid var(--edge); border-radius:12px;
+}
+.asset-toolbar .filter-select { min-width:150px; border-radius:8px; }
+.asset-toolbar .filter-input { border-radius:8px; }
+
+.assets-page .equip-cards-grid {
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:16px; padding:0;
+}
+.assets-page .equip-card {
+  background:var(--s2); border:1px solid var(--edge); border-left:3px solid var(--wire);
+  border-radius:12px; padding:18px; gap:14px; cursor:pointer;
+  transition:border-color .18s, transform .18s, box-shadow .18s;
+}
+.assets-page .equip-card.is-ativo { border-left-color:var(--mint); }
+.assets-page .equip-card.is-manutencao { border-left-color:var(--warn); }
+.assets-page .equip-card.is-inativo { border-left-color:var(--t5); opacity:.9; }
+.assets-page .equip-card:hover {
+  border-color:var(--ice); border-left-color:var(--ice);
+  transform:translateY(-2px); box-shadow:0 8px 26px rgba(0,0,0,.32);
+}
+.assets-page .equip-card:focus-visible { outline:2px solid var(--ice); outline-offset:2px; }
+
+.assets-page .equip-card-header { display:flex; align-items:flex-start; gap:12px; }
+.asset-card-icon {
+  width:38px; height:38px; border-radius:10px; flex-shrink:0;
+  background:var(--s1); border:1px solid var(--edge);
+  display:grid; place-items:center; font-size:17px; color:var(--ice);
+}
+.asset-card-title-wrap { flex:1; min-width:0; }
+.assets-page .equip-card-title { font:600 15px/1.35 var(--body); color:var(--t1); overflow-wrap:anywhere; }
+.asset-card-subtitle { font-size:11.5px; color:var(--t3); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.asset-card-right { display:flex; flex-direction:column; align-items:flex-end; gap:5px; flex-shrink:0; }
+
+.asset-specs-box {
+  background:var(--s1); border:1px solid var(--edge); border-radius:9px;
+  padding:12px 14px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px;
+}
+.assets-page .equip-card-value.is-sector { color:var(--ice); font-weight:600; }
+
+.assets-page .equip-card-footer {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+  margin-top:auto; padding-top:12px; border-top:1px solid var(--edge);
+}
+.asset-card-badges { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.asset-sensor-chip {
+  display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px;
+  background:var(--s3); border:1px solid var(--edge); color:var(--t2);
+  font:500 11px/1.3 var(--mono); font-variant-numeric:tabular-nums;
+}
+.asset-card-more { font:500 11.5px/1 var(--body); color:var(--t3); transition:color .15s; }
+.assets-page .equip-card:hover .asset-card-more { color:var(--ice); }
+
+/* Modal de Equipamento */
+.asset-operator-modal { width:min(600px, calc(100vw - 32px)); }
+.asset-operator-meta { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.asset-operator-desc {
+  padding:12px 14px; border-radius:9px; background:var(--s1); border:1px solid var(--edge);
+  color:var(--t2); font-size:13.5px; line-height:1.65; margin:0 0 14px; white-space:pre-wrap;
+}
+.asset-detail-modal .asset-detail-title { color:var(--t1); font:600 clamp(18px,2vw,24px)/1.3 var(--body); margin:0; }
+.asset-detail-subtitle { color:var(--t3); font-size:12.5px; margin:4px 0 0; }
+.asset-modal-meta .detail-card { border-radius:10px; padding:14px; }
+.asset-modal-meta .detail-card-value { font-size:15px; overflow-wrap:anywhere; }
+.asset-abc-card {
+  background:var(--s1); border:1px solid var(--edge); border-radius:12px;
+  padding:16px 18px; margin-bottom:18px;
+}
+.asset-abc-head { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:8px; }
+.asset-abc-head h3 { font:600 14px/1.4 var(--body); color:var(--t1); margin:0 0 4px; }
+.asset-sensor-toolbar {
+  padding:12px 14px; border-radius:10px; background:var(--s1); border:1px solid var(--edge); margin-bottom:14px;
+}
+.asset-trend-pill {
+  padding:4px 10px; border-radius:999px; background:var(--s3); border:1px solid var(--edge);
+  color:var(--t3); font-size:11.5px;
+}
+.asset-threshold-row .detail-card { border-radius:10px; padding:12px 14px; border-left:3px solid var(--edge); }
+.asset-threshold-row .detail-card.is-low { border-left-color:var(--ice); }
+.asset-threshold-row .detail-card.is-med { border-left-color:var(--warn); }
+.asset-threshold-row .detail-card.is-crit { border-left-color:var(--danger); }
+.asset-threshold-row .detail-card-value { font-size:14px; font-family:var(--mono); }
+
+/* ───────────────────────────────────────────────────
+   2. TELA DE TELEMETRIA
+─────────────────────────────────────────────────── */
+.telemetry-workspace { max-width:1480px; margin:0 auto; display:grid; gap:18px; }
+.telemetry-workspace .telemetry-heading { align-items:flex-start; margin-bottom:0; }
+.telemetry-workspace .telemetry-heading h1 { font:600 clamp(22px,2.2vw,30px)/1.25 var(--body); letter-spacing:-.6px; margin:4px 0 6px; color:var(--t1); }
+.telemetry-workspace .telemetry-heading p { margin:0; color:var(--t3); font-size:13px; max-width:680px; }
+
+.telemetry-kpi-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.telemetry-kpi-card {
+  display:flex; flex-direction:column; gap:6px; padding:16px 18px;
+  background:var(--s2); border:1px solid var(--edge); border-radius:12px; min-width:0;
+}
+.telemetry-kpi-card span { color:var(--t3); font-size:12px; }
+.telemetry-kpi-card strong { font:600 26px/1.2 var(--body); color:var(--t1); font-variant-numeric:tabular-nums; }
+.telemetry-kpi-card strong.is-time { font-size:16px; line-height:1.45; }
+.telemetry-kpi-card small { color:var(--t4); font-size:11px; }
+.telemetry-kpi-card.is-mint strong { color:var(--mint); }
+.telemetry-kpi-card.is-ice strong { color:var(--ice); }
+
+.telemetry-live-disclosure { margin:0; }
+.telemetry-live-summary { display:flex; align-items:center; gap:12px; }
+.telemetry-live-summary .live-dot { flex-shrink:0; }
+
+.telemetry-workspace .telemetry-panel { padding:20px 22px; border-radius:14px; }
+.telemetry-panel-topbar {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:14px; padding-bottom:16px; margin-bottom:16px; border-bottom:1px solid var(--edge);
+}
+.telemetry-panel-topbar .telemetry-section-head { margin:0; }
+.telemetry-panel-topbar .telemetry-section-head h2 { font:600 16px/1.35 var(--body); color:var(--t1); margin:0 0 3px; }
+.telemetry-panel-topbar .telemetry-section-head p { margin:0; font-size:12px; color:var(--t3); }
+
+.telemetry-mode-tabs {
+  display:inline-flex; gap:4px; padding:4px; background:var(--s1);
+  border:1px solid var(--edge); border-radius:10px;
+}
+.telemetry-mode-tabs button {
+  display:inline-flex; align-items:center; gap:7px; padding:8px 14px;
+  border:0; border-radius:7px; background:transparent; color:var(--t3);
+  cursor:pointer; font:500 13px/1.2 var(--body); transition:background .15s, color .15s;
+}
+.telemetry-mode-tabs button strong { font-weight:600; color:inherit; }
+.telemetry-mode-tabs button small { font-size:11px; color:var(--t4); font-weight:400; }
+.telemetry-mode-tabs button:hover { color:var(--t1); background:var(--s3); }
+.telemetry-mode-tabs button.active { background:var(--s3); color:var(--ice); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ice) 45%,var(--edge)); }
+.telemetry-mode-tabs button.active small { color:var(--t3); }
+
+.telemetry-filter-box {
+  padding:14px; border-radius:10px; background:var(--s1); border:1px solid var(--edge);
+  margin-bottom:12px;
+}
+.telemetry-adv-pill {
+  display:inline-flex; align-items:center; padding:2px 8px; margin-left:8px; border-radius:999px;
+  background:color-mix(in srgb,var(--ice) 15%,var(--s2)); color:var(--ice);
+  font:600 10.5px/1.4 var(--mono);
+}
+
+.telemetry-workspace .telemetry-sensor-grid {
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:14px;
+}
+.telemetry-workspace .telemetry-sensor-card {
+  display:flex; flex-direction:column; gap:12px; padding:18px;
+  background:var(--s1); border:1px solid var(--edge); border-top:3px solid var(--ice);
+  border-radius:12px; transition:border-color .18s, transform .18s, box-shadow .18s;
+}
+.telemetry-workspace .telemetry-sensor-card:hover {
+  border-color:var(--wire); transform:translateY(-2px); box-shadow:0 6px 20px rgba(0,0,0,.28);
+}
+.telemetry-workspace .telemetry-sensor-card.is-type-temperatura { border-top-color:var(--warn); }
+.telemetry-workspace .telemetry-sensor-card.is-type-vibracao { border-top-color:#c996ff; }
+.telemetry-workspace .telemetry-sensor-card.is-type-pressao { border-top-color:var(--ice); }
+.telemetry-workspace .telemetry-sensor-card.is-type-corrente,
+.telemetry-workspace .telemetry-sensor-card.is-type-tensao { border-top-color:var(--acid); }
+.telemetry-workspace .telemetry-sensor-card.is-type-umidade,
+.telemetry-workspace .telemetry-sensor-card.is-type-fluxo { border-top-color:var(--mint); }
+.telemetry-workspace .telemetry-sensor-card.is-inactive { opacity:.75; border-top-color:var(--t5); }
+
+.telemetry-type-pill {
+  display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px;
+  background:var(--s2); border:1px solid var(--edge); color:var(--t2);
+  font:600 11px/1.3 var(--body);
+}
+.telemetry-type-pill.is-temperatura { color:var(--warn); border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.08); }
+.telemetry-type-pill.is-vibracao { color:#c996ff; border-color:rgba(201,150,255,.35); background:rgba(201,150,255,.08); }
+.telemetry-type-pill.is-pressao { color:var(--ice); border-color:rgba(56,182,255,.35); background:rgba(56,182,255,.08); }
+.telemetry-type-pill.is-corrente, .telemetry-type-pill.is-tensao { color:var(--acid); border-color:rgba(184,255,0,.35); background:rgba(184,255,0,.08); }
+.telemetry-type-pill.is-umidade, .telemetry-type-pill.is-fluxo { color:var(--mint); border-color:rgba(0,229,176,.35); background:rgba(0,229,176,.08); }
+
+.telemetry-sensor-identity h3 { font:600 15.5px/1.35 var(--body); color:var(--t1); margin:0 0 4px; overflow-wrap:anywhere; }
+.telemetry-sensor-equip { margin:0 !important; font-size:12px !important; color:var(--t3); }
+
+.telemetry-sensor-limit-box {
+  background:var(--s2); border:1px solid var(--edge); border-radius:9px; padding:12px; display:grid; gap:8px;
+}
+.telemetry-sensor-limit-top { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.telemetry-sensor-limit-top span { font-size:11px; color:var(--t4); text-transform:uppercase; letter-spacing:.5px; font-family:var(--mono); }
+.telemetry-sensor-limit-top strong { font:700 18px/1 var(--mono); color:var(--t1); font-variant-numeric:tabular-nums; }
+.telemetry-sensor-limit-top strong small { font-size:12px; font-weight:500; color:var(--t3); }
+.telemetry-thresholds-mini { display:flex; flex-wrap:wrap; gap:6px; font:500 10.5px/1.3 var(--mono); }
+.telemetry-thresholds-mini span { padding:2px 6px; border-radius:5px; background:var(--s3); color:var(--t3); }
+.telemetry-thresholds-mini span.is-low { color:var(--ice); }
+.telemetry-thresholds-mini span.is-med { color:var(--warn); }
+.telemetry-thresholds-mini span.is-crit { color:var(--danger); }
+
+.telemetry-workspace .telemetry-sensor-card footer {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:auto;
+  padding-top:12px; border-top:1px solid var(--edge);
+}
+
+/* Leituras table enhancements */
+.telemetry-workspace .telemetry-table { border:1px solid var(--edge); border-radius:10px; overflow-x:auto; background:var(--s1); }
+.telemetry-workspace .telemetry-table table { border-collapse:collapse; }
+.telemetry-workspace .telemetry-table th { background:var(--s3); color:var(--t3); font:600 11px/1.3 var(--mono); text-transform:uppercase; letter-spacing:.6px; padding:12px 14px; text-align:left; border-bottom:1px solid var(--edge); }
+.telemetry-workspace .telemetry-table td { padding:12px 14px; border-bottom:1px solid var(--edge); }
+.telemetry-workspace .telemetry-table tbody tr:last-child td { border-bottom:0; }
+.telemetry-workspace .telemetry-value { font:600 15px/1.2 var(--mono); color:var(--t1); font-variant-numeric:tabular-nums; }
+.telemetry-workspace .telemetry-value small { font-size:11.5px; color:var(--t3); font-weight:400; }
+
+.telemetry-reading-cell { display:grid; gap:5px; min-width:170px; max-width:240px; }
+.telemetry-reading-top { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; }
+.telemetry-status-pill {
+  display:inline-flex; align-items:center; padding:2px 7px; border-radius:999px;
+  font:600 10.5px/1.3 var(--body); background:var(--s3); color:var(--t2);
+}
+.telemetry-status-pill.is-ok { color:var(--mint); background:rgba(0,229,176,.12); }
+.telemetry-status-pill.is-alert-low { color:var(--ice); background:rgba(56,182,255,.12); }
+.telemetry-status-pill.is-warn { color:var(--warn); background:rgba(255,149,0,.14); }
+.telemetry-status-pill.is-danger { color:#ff6b6b; background:rgba(255,45,45,.15); }
+.telemetry-reading-pct { color:var(--t4); font:500 11px/1 var(--mono); font-variant-numeric:tabular-nums; }
+.telemetry-meter-inline { height:5px; border-radius:999px; background:var(--s3); overflow:hidden; }
+.telemetry-meter-inline span { display:block; height:100%; border-radius:999px; background:var(--ice); }
+.telemetry-meter-inline.is-ok span { background:var(--mint); }
+.telemetry-meter-inline.is-alert-low span { background:var(--ice); }
+.telemetry-meter-inline.is-warn span { background:var(--warn); }
+.telemetry-meter-inline.is-danger span { background:var(--danger); }
+.telemetry-reading-na { color:var(--t4); font-size:12px; }
+.telemetry-date-cell { color:var(--t3); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.telemetry-row-actions { white-space:nowrap; display:flex; gap:6px; align-items:center; }
+
+/* ───────────────────────────────────────────────────
+   3. TELA DE LOCALIZAÇÕES
+─────────────────────────────────────────────────── */
+.locations-page { max-width:1480px; margin:0 auto; display:grid; gap:18px; }
+.locations-page .locations-heading { margin-bottom:0; align-items:flex-start; flex-wrap:wrap; }
+.locations-page .locations-heading h1 { font:600 clamp(22px,2.2vw,30px)/1.25 var(--body); letter-spacing:-.6px; color:var(--t1); margin:4px 0 6px; }
+.locations-page .locations-heading p { color:var(--t3); font-size:13px; margin:0; max-width:680px; }
+.locations-page .locations-heading .dashboard-eyebrow { font-size:10px; letter-spacing:1.8px; color:var(--t4); margin:0; }
+.locations-heading-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+
+.locations-kpi-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.locations-kpi-card {
+  display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+  padding:15px 18px; background:var(--s2); border:1px solid var(--edge); border-radius:12px;
+}
+.locations-kpi-card span { color:var(--t3); font-size:12.5px; }
+.locations-kpi-card strong { font:700 24px/1 var(--mono); color:var(--t1); font-variant-numeric:tabular-nums; }
+.locations-kpi-card.is-ice strong { color:var(--ice); }
+.locations-kpi-card.is-warn { border-color:color-mix(in srgb,var(--warn) 45%,var(--edge)); }
+.locations-kpi-card.is-warn strong { color:var(--warn); }
+
+.locations-search-bar {
+  display:flex; align-items:center; gap:10px; padding:12px 14px;
+  background:var(--s2); border:1px solid var(--edge); border-radius:12px;
+}
+.locations-search-bar label { flex:1; min-width:0; }
+
+.locations-page .locations-workspace {
+  display:grid; grid-template-columns:minmax(275px, 330px) minmax(0, 1fr); gap:18px; align-items:start;
+}
+.locations-page .location-sector-picker { padding:16px; border-radius:12px; }
+.locations-page .location-sector-picker-heading { margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--edge); }
+.location-picker-title { font:600 14px/1.3 var(--body); color:var(--t1); margin:0; }
+.location-picker-total {
+  padding:2px 8px; border-radius:999px; background:var(--s3); border:1px solid var(--edge);
+  color:var(--t2); font:600 11px/1.4 var(--mono);
+}
+
+.locations-page .location-sector-options { display:grid; grid-template-columns:1fr; gap:6px; list-style:none; }
+.locations-page .location-sector-option {
+  display:flex; align-items:center; gap:10px; min-height:48px; padding:10px 12px;
+  border:1px solid transparent; border-radius:9px; background:var(--s1);
+  color:var(--t2); transition:border-color .15s, background .15s, color .15s;
+}
+.locations-page .location-sector-option:hover { background:var(--s3); border-color:var(--edge); color:var(--t1); }
+.locations-page .location-sector-option[aria-current="true"] {
+  border-color:var(--ice); background:color-mix(in srgb,var(--ice) 10%,var(--s2));
+  box-shadow:inset 3px 0 0 var(--ice); color:var(--t1);
+}
+.location-sector-pin { font-size:13px; flex-shrink:0; opacity:.85; }
+.location-sector-info { display:grid; gap:2px; flex:1; min-width:0; text-align:left; overflow-wrap:anywhere; }
+.location-sector-info strong { font:600 13px/1.35 var(--body); color:inherit; }
+.location-sector-info small { font:400 11px/1.3 var(--body); color:var(--t4); }
+.location-sector-health-dot { width:8px; height:8px; border-radius:50%; background:var(--warn); flex-shrink:0; }
+.locations-page .location-sector-pagination {
+  margin-top:12px; padding-top:12px; border-top:1px solid var(--edge);
+  justify-content:space-between; flex-wrap:wrap; gap:8px;
+}
+
+.locations-page .location-sector { border-radius:12px; }
+.locations-page .location-detail-heading {
+  padding:18px 20px; border-bottom:1px solid var(--edge); align-items:flex-start; flex-wrap:wrap; gap:12px;
+}
+.locations-page .location-detail-heading h2 { font:600 20px/1.3 var(--body); color:var(--t1); margin:4px 0 0; overflow-wrap:anywhere; }
+.location-detail-stats { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+
+.locations-page .location-equipment-list {
+  display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; padding:18px 20px;
+}
+.locations-page .location-equipment {
+  display:flex; flex-direction:column; justify-content:space-between; gap:12px;
+  padding:15px; border:1px solid var(--edge); border-left:3px solid var(--wire);
+  border-radius:10px; background:var(--s1); transition:border-color .15s, transform .15s;
+}
+.locations-page .location-equipment.is-ativo { border-left-color:var(--mint); }
+.locations-page .location-equipment.is-manutencao { border-left-color:var(--warn); }
+.locations-page .location-equipment.is-inativo { border-left-color:var(--t5); }
+.locations-page .location-equipment:hover { border-color:var(--ice); border-left-color:var(--ice); transform:translateY(-1px); }
+
+.locations-page .location-equipment-identity { display:flex; flex-direction:column; gap:7px; }
+.location-equipment-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.location-equipment-badges { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+.locations-page .location-equipment-name {
+  font:600 15px/1.35 var(--body); color:var(--t1); text-align:left;
+  background:none; border:0; padding:0; cursor:pointer; align-self:flex-start;
+}
+.locations-page .location-equipment-name:hover { color:var(--ice); text-decoration:underline; text-underline-offset:3px; }
+.location-equipment-meta { display:flex; flex-wrap:wrap; gap:6px 12px; font-size:11.5px; color:var(--t3); }
+.locations-page .location-equipment-actions {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+  padding-top:10px; border-top:1px solid var(--edge);
+}
+.location-equipment-admin-actions { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.locations-page .location-equipment-actions .btn { padding:5px 9px; color:var(--t2); }
+.locations-page .location-equipment-actions .btn:hover { color:var(--ice); }
+
+/* ───────────────────────────────────────────────────
+   4. LIGHT MODE OVERRIDES
+─────────────────────────────────────────────────── */
+html.light-mode .asset-triage-chip,
+html.light-mode .asset-toolbar,
+html.light-mode .assets-page .equip-card,
+html.light-mode .telemetry-kpi-card,
+html.light-mode .locations-kpi-card,
+html.light-mode .locations-search-bar,
+html.light-mode .locations-page .location-sector-picker,
+html.light-mode .locations-page .location-sector {
+  background:#fff; border-color:#e2e8f0;
+}
+html.light-mode .asset-triage-chip.active {
+  background:#eff6ff; border-color:var(--ice);
+}
+html.light-mode .asset-specs-box,
+html.light-mode .telemetry-filter-box,
+html.light-mode .telemetry-mode-tabs,
+html.light-mode .telemetry-workspace .telemetry-sensor-card,
+html.light-mode .telemetry-workspace .telemetry-table,
+html.light-mode .locations-page .location-sector-option,
+html.light-mode .locations-page .location-equipment,
+html.light-mode .asset-abc-card,
+html.light-mode .asset-sensor-toolbar,
+html.light-mode .asset-operator-desc {
+  background:#f8fafc; border-color:#e2e8f0;
+}
+html.light-mode .telemetry-sensor-limit-box { background:#fff; border-color:#e2e8f0; }
+html.light-mode .telemetry-mode-tabs button.active { background:#fff; box-shadow:0 1px 4px rgba(15,23,42,.08); color:var(--ice); }
+html.light-mode .telemetry-type-pill.is-corrente,
+html.light-mode .telemetry-type-pill.is-tensao { color:#3f7d00; border-color:rgba(74,148,0,.35); background:rgba(74,148,0,.09); }
+html.light-mode .telemetry-type-pill.is-vibracao { color:#6b35b8; border-color:rgba(107,53,184,.3); background:rgba(107,53,184,.08); }
+html.light-mode .telemetry-type-pill.is-temperatura { color:#9a5300; border-color:rgba(154,83,0,.3); background:rgba(154,83,0,.08); }
+html.light-mode .telemetry-type-pill.is-pressao { color:#0369a1; border-color:rgba(3,105,161,.3); background:rgba(3,105,161,.08); }
+html.light-mode .telemetry-type-pill.is-umidade,
+html.light-mode .telemetry-type-pill.is-fluxo { color:#007a5e; border-color:rgba(0,122,94,.3); background:rgba(0,122,94,.08); }
+html.light-mode .telemetry-status-pill.is-danger { color:#b91c1c; background:rgba(185,28,28,.1); }
+html.light-mode .telemetry-status-pill.is-warn { color:#9a5300; background:rgba(154,83,0,.1); }
+html.light-mode .telemetry-status-pill.is-alert-low { color:#0369a1; background:rgba(3,105,161,.1); }
+html.light-mode .telemetry-status-pill.is-ok { color:#007a5e; background:rgba(0,122,94,.1); }
+html.light-mode .locations-page .location-sector-option[aria-current="true"] { background:#eff6ff; border-color:var(--ice); }
+html.light-mode .assets-page .equip-card:hover { box-shadow:0 8px 24px rgba(15,23,42,.08); }
+
+/* ───────────────────────────────────────────────────
+   5. RESPONSIVO
+─────────────────────────────────────────────────── */
+@media (max-width:1024px) {
+  .telemetry-kpi-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .locations-page .locations-workspace { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:760px) {
+  .assets-heading, .locations-page .locations-heading { flex-direction:column; align-items:stretch; }
+  .asset-triage-chip { flex:1 1 calc(50% - 10px); min-width:0; }
+  .asset-toolbar .filter-select, .asset-search-wrap { flex:1 1 100%; min-width:0; }
+  .assets-page .equip-cards-grid { grid-template-columns:1fr; }
+  .telemetry-kpi-strip, .locations-kpi-strip { grid-template-columns:1fr; }
+  .telemetry-panel-topbar { flex-direction:column; align-items:stretch; }
+  .telemetry-mode-tabs { width:100%; }
+  .telemetry-mode-tabs button { flex:1; justify-content:center; }
+  .locations-page .location-sector-options,
+  .locations-page .location-sector-pagination { display:none; }
+  .locations-page .location-mobile-picker { display:grid; gap:6px; color:var(--t3); font-size:12px; }
+  .locations-page .location-equipment-list { grid-template-columns:1fr; padding:14px; }
+  .asset-operator-meta { grid-template-columns:1fr; }
+}

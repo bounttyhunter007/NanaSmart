@@ -107,7 +107,7 @@ createApp({
       localizacoes: { next: null, prev: null },
     });
     const filters = reactive({
-      equipamentos: { search: '', status: '', empresa: '', setor: '' },
+      equipamentos: { search: '', status: '', empresa: '', setor: '', criticidade: '' },
       alertas: { search: '', nivel: '', origem: '', equipamento: '', sensor: '', from: '', to: '', status: '', setor: '' },
       ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
       historico: { search: '', data_de: '', data_ate: '', custo_min: '', custo_max: '' },
@@ -135,10 +135,20 @@ createApp({
       const search = locationText(filters.localizacoes.search).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       return locationGroups.value
         .map(group => ({ ...group, items: group.items.filter(row =>
-          locationText(`${row.name} ${row.equipamento} ${group.sector} ${group.company}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(search)) }))
+          locationText(`${row.name} ${row.equipamento} ${row.numero_serie || ''} ${group.sector} ${group.company}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(search)) }))
         .filter(group => group.items.length);
     });
     const locationEquipmentCount = computed(() => filteredLocationGroups.value.reduce((total, group) => total + group.items.length, 0));
+    const locationMaintenanceCount = computed(() => filteredLocationGroups.value.reduce((total, group) =>
+      total + group.items.filter(row => row.status === 'manutencao').length, 0));
+    function locationGroupStats(group) {
+      const items = group?.items || [];
+      return {
+        ativos: items.filter(row => row.status === 'ativo').length,
+        manutencao: items.filter(row => row.status === 'manutencao').length,
+        inativos: items.filter(row => row.status === 'inativo').length,
+      };
+    }
     const locationSectorPageCount = computed(() => Math.max(1, Math.ceil(filteredLocationGroups.value.length / 5)));
     const locationSectorPage = computed(() => Math.max(1, Math.min(locationState.sectorPage, locationSectorPageCount.value)));
     const locationSectorRows = computed(() => filteredLocationGroups.value.slice((locationSectorPage.value - 1) * 5, locationSectorPage.value * 5));
@@ -965,6 +975,7 @@ createApp({
         if (filters.equipamentos.search) p.set('search', filters.equipamentos.search);
         if (filters.equipamentos.status) p.set('status', filters.equipamentos.status);
         if (filters.equipamentos.setor) p.set('localizacao__setor', filters.equipamentos.setor);
+        if (filters.equipamentos.criticidade) p.set('criticidade', filters.equipamentos.criticidade);
         const empFilter = filters.equipamentos.empresa || globalEmpresa.value;
         if (empFilter) p.set('empresa', empFilter);
         const d = await api('/api/equipamentos/?' + p);
@@ -976,6 +987,43 @@ createApp({
         // Busca todos os sensores para exibir a contagem na tabela de equipamentos
         await fetchSensoresAll();
       });
+    }
+
+    const equipmentSummary = computed(() => {
+      const items = lists.equipamentos || [];
+      return {
+        total: items.length,
+        ativos: items.filter(e => e.status === 'ativo').length,
+        manutencao: items.filter(e => e.status === 'manutencao').length,
+        inativos: items.filter(e => e.status === 'inativo').length,
+        critA: items.filter(e => e.criticidade === 'A').length,
+      };
+    });
+    const equipmentHasFilters = computed(() => Boolean(
+      filters.equipamentos.search || filters.equipamentos.status || filters.equipamentos.setor ||
+      filters.equipamentos.empresa || filters.equipamentos.criticidade
+    ));
+    function isEquipmentQuickFilterActive(kind) {
+      if (kind === 'todos') return !filters.equipamentos.status && !filters.equipamentos.criticidade;
+      if (kind === 'critA') return filters.equipamentos.criticidade === 'A' && !filters.equipamentos.status;
+      return filters.equipamentos.status === kind && !filters.equipamentos.criticidade;
+    }
+    function applyEquipmentQuickFilter(kind) {
+      if (kind === 'todos') {
+        filters.equipamentos.status = '';
+        filters.equipamentos.criticidade = '';
+      } else if (kind === 'critA') {
+        filters.equipamentos.status = '';
+        filters.equipamentos.criticidade = 'A';
+      } else {
+        filters.equipamentos.status = kind;
+        filters.equipamentos.criticidade = '';
+      }
+      return fetchEquipamentos();
+    }
+    function clearEquipamentosFilters() {
+      Object.assign(filters.equipamentos, { search: '', status: '', setor: '', empresa: '', criticidade: '' });
+      return fetchEquipamentos();
     }
 
     function alertParams() {
@@ -1957,6 +2005,45 @@ createApp({
       return fetchTelemetria();
     }
     function sensorTipoLabel(tipo) { return {temperatura:'Temperatura', vibracao:'Vibração', pressao:'Pressão', corrente:'Corrente elétrica', umidade:'Umidade'}[tipo] || tipo; }
+    function sensorTipoIcon(tipo) {
+      return { temperatura: '🌡', vibracao: '〰', pressao: '◉', corrente: '⚡', umidade: '💧', tensao: '⚡', fluxo: '⇄' }[tipo] || '⬡';
+    }
+    const telemetrySensorMap = computed(() => new Map((telemetry.sensors || []).map(s => [Number(s.id), s])));
+    const telemetryActiveSensorCount = computed(() => (telemetry.sensors || []).filter(s => s.ativo !== false).length);
+    const telemetryAdvancedFilterCount = computed(() => [
+      telemetry.min !== '', telemetry.max !== '', Boolean(telemetry.from), Boolean(telemetry.to),
+    ].filter(Boolean).length);
+    const telemetryActiveFilterCount = computed(() => [
+      Boolean(telemetry.equipment), Boolean(telemetry.sensor), Boolean(telemetry.search?.trim()),
+      Boolean(telemetry.tipo), telemetry.ativo !== '',
+      telemetry.min !== '', telemetry.max !== '', Boolean(telemetry.from), Boolean(telemetry.to),
+    ].filter(Boolean).length);
+    function telemetrySensorThresholdsSummary(sensor) {
+      if (!sensor || sensor.limite_alerta == null) return null;
+      const limit = Number(sensor.limite_alerta);
+      if (!Number.isFinite(limit) || limit <= 0) return null;
+      const lowPct = sensor.limite_alerta_baixo_pct ?? 70;
+      const medPct = sensor.limite_alerta_medio_pct ?? 85;
+      const critPct = sensor.limite_alerta_critico_pct ?? 100;
+      const roundVal = p => Math.round((limit * p / 100) * 100) / 100;
+      return {
+        lowPct, medPct, critPct,
+        lowVal: roundVal(lowPct), medVal: roundVal(medPct), critVal: roundVal(critPct),
+      };
+    }
+    function telemetryReadingStatus(row) {
+      const sensor = telemetrySensorMap.value.get(Number(row?.sensor));
+      const limit = Number(sensor?.limite_alerta);
+      const val = Number(row?.valor);
+      if (!sensor || !Number.isFinite(limit) || limit <= 0 || row?.valor == null || !Number.isFinite(val)) return null;
+      const pct = Math.round((val / limit) * 1000) / 10;
+      const low = sensor.limite_alerta_baixo_pct ?? 70;
+      const med = sensor.limite_alerta_medio_pct ?? 85;
+      const crit = sensor.limite_alerta_critico_pct ?? 100;
+      const tone = pct >= crit ? 'danger' : pct >= med ? 'warn' : pct >= low ? 'alert-low' : 'ok';
+      const label = pct >= crit ? 'Crítico' : pct >= med ? 'Médio' : pct >= low ? 'Baixo' : 'Normal';
+      return { pct, width: Math.min(100, Math.max(0, pct)), tone, label, limit, sensorTipo: sensor.tipo };
+    }
     async function fetchTrends() {
       const request = ++trendPageRequest;
       const company = globalEmpresa.value;
@@ -2200,6 +2287,7 @@ createApp({
         locationState.rows = locations.filter(loc => !company || equipmentById.has(Number(loc.equipamento))).map(loc => {
           const eq = equipmentById.get(Number(loc.equipamento));
           return { ...loc, name: eq?.nome || `Equipamento #${loc.equipamento}`, status: eq?.status || '',
+            modelo: eq?.modelo || '', tipo: eq?.tipo || '', numero_serie: eq?.numero_serie || '', criticidade: eq?.criticidade || null,
             companyId: eq?.empresa ?? null, company: companyById.get(Number(eq?.empresa)) || (eq?.empresa ? `Empresa #${eq.empresa}` : 'Empresa não informada') };
         });
       } catch {
@@ -2782,6 +2870,7 @@ createApp({
     function nivelColor(n) { return { critico: 'var(--signal)', medio: 'var(--warn)', baixo: 'var(--teal)' }[n] || 'var(--ink4)'; }
     function statusBadge(s) { return { ativo: 'badge-blue', resolvido: 'badge-green', ignorado: 'badge-gray' }[s] || 'badge-gray'; }
     function eqStatusBadge(s) { return { ativo: 'badge-green', manutencao: 'badge-yellow', inativo: 'badge-gray' }[s] || 'badge-gray'; }
+    function eqStatusLabel(s) { return { ativo: 'Ativo', manutencao: 'Em manutenção', inativo: 'Inativo' }[s] || 'Sem status'; }
     function ordemStatusBadge(s) { return { pendente: 'badge-blue', andamento: 'badge-yellow', concluida: 'badge-green', cancelada: 'badge-gray' }[s] || 'badge-gray'; }
 
     // AJUSTE: Classes baseadas nas novas prioridades do Django
@@ -3363,9 +3452,13 @@ createApp({
 
     return {
       locationState, locationGroups, filteredLocationGroups, locationEquipmentCount,
+      locationMaintenanceCount, locationGroupStats,
       locationSectorPageCount, locationSectorPage, locationSectorRows, selectedLocationGroup,
       locationEquipmentPageCount, locationEquipmentPage, locationEquipmentRows,
       clearLocationFilters, selectLocationSector, changeLocationSectorPage, changeLocationEquipmentPage, applyLocationSearch,
+      equipmentSummary, equipmentHasFilters, isEquipmentQuickFilterActive, applyEquipmentQuickFilter, clearEquipamentosFilters, eqStatusLabel,
+      sensorTipoIcon, telemetrySensorMap, telemetryActiveSensorCount, telemetryAdvancedFilterCount, telemetryActiveFilterCount,
+      telemetrySensorThresholdsSummary, telemetryReadingStatus,
       orderAnalysis, analyzeOrder, toggleAnalysisStep, copyOrderAnalysis,
       osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, saveOsPrompt, loadOtherPrompts,
       orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters,
