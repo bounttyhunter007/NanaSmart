@@ -7,6 +7,41 @@ from drf_spectacular.utils import extend_schema_field
 
 
 _SERVICE_REPORT_SPLIT = re.compile(r'\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*', re.IGNORECASE)
+_ALERT_LEVEL_WEIGHT = {'baixo': 1, 'medio': 2, 'critico': 3}
+_ALERT_LEVEL_LABELS = {'baixo': 'Baixo', 'medio': 'Médio', 'critico': 'Crítico'}
+
+
+def _clean_sensor_label(nome: str | None) -> str:
+    texto = (nome or '').strip()
+    if not texto:
+        return 'Sensor monitorado'
+    if texto.lower().startswith('sensor'):
+        return texto
+    return f'Sensor {texto}'
+
+
+def _fmt_metric(value) -> str:
+    if not isinstance(value, (int, float)):
+        return ''
+    arredondado = round(float(value), 2)
+    if arredondado == 0:
+        arredondado = 0.0
+    texto = f'{arredondado:.2f}'.rstrip('0').rstrip('.')
+    return texto.replace('.', ',')
+
+
+def _nivel_label(nivel: str | None) -> str:
+    return _ALERT_LEVEL_LABELS.get(nivel or '', '')
+
+
+def _fmt_duration_hours(hours: float | None) -> str:
+    if not isinstance(hours, (int, float)):
+        return ''
+    total_mins = max(1, round(float(hours) * 60))
+    if total_mins < 60:
+        return f'{total_mins} min'
+    h, m = divmod(total_mins, 60)
+    return f'{h}h' if m == 0 else f'{h}h {m}min'
 
 
 def _split_service_report(descricao: str | None) -> tuple[str, str]:
@@ -32,6 +67,10 @@ class SensorOrigemOSSerializer(serializers.Serializer):
 class DiagnosticoAberturaOSSerializer(serializers.Serializer):
     origem = serializers.CharField()
     origem_label = serializers.CharField()
+    modo_abertura = serializers.CharField()
+    modo_abertura_label = serializers.CharField()
+    causa_curta = serializers.CharField(allow_blank=True)
+    motivo_abertura = serializers.CharField(allow_blank=True)
     resumo = serializers.CharField(allow_blank=True)
     sensor_id = serializers.IntegerField(allow_null=True)
     sensor_nome = serializers.CharField(allow_null=True, allow_blank=True)
@@ -40,12 +79,16 @@ class DiagnosticoAberturaOSSerializer(serializers.Serializer):
     valor_observado = serializers.FloatField(allow_null=True)
     limite_operacional = serializers.FloatField(allow_null=True)
     percentual_limite = serializers.FloatField(allow_null=True)
+    faixa_disparo_pct = serializers.FloatField(allow_null=True)
+    limites_pct = serializers.DictField(child=serializers.FloatField(), allow_null=True)
     ritmo_por_hora = serializers.FloatField(allow_null=True)
     direcao = serializers.CharField(allow_null=True, allow_blank=True)
     previsao_limite_em = serializers.CharField(allow_null=True, allow_blank=True)
     previsao_horas = serializers.FloatField(allow_null=True)
     nivel_inicial = serializers.CharField(allow_null=True, allow_blank=True)
     nivel_maximo = serializers.CharField(allow_null=True, allow_blank=True)
+    total_ocorrencias = serializers.IntegerField()
+    alerta_ativo = serializers.BooleanField()
     normalizado_em = serializers.DateTimeField(allow_null=True)
     texto_limpo = serializers.CharField(allow_null=True, allow_blank=True)
 
@@ -117,14 +160,18 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             localizacao = None
         return localizacao.setor if localizacao and localizacao.setor else None
 
-    def _resolve_primary_alert(self, obj):
+    def _collect_alerts(self, obj):
+        alertas = {a.pk: a for a in obj.alertas_relacionados.all()}
+        if obj.alerta_origem_id:
+            alertas.setdefault(obj.alerta_origem_id, obj.alerta_origem)
+        return sorted(alertas.values(), key=lambda a: (a.data_alerta, a.pk))
+
+    def _resolve_primary_alert(self, obj, alertas=None):
         if obj.alerta_origem_id:
             return obj.alerta_origem
-        relacionados = list(obj.alertas_relacionados.all())
-        if not relacionados:
-            return None
-        relacionados.sort(key=lambda a: (a.data_alerta, a.pk))
-        return relacionados[0]
+        if alertas is None:
+            alertas = self._collect_alerts(obj)
+        return alertas[0] if alertas else None
 
     def _resolve_origin_sensor(self, obj, alerta=None):
         if obj.sensor_origem_id:
@@ -151,13 +198,26 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(DiagnosticoAberturaOSSerializer)
     def get_diagnostico_abertura(self, obj):
-        alerta = self._resolve_primary_alert(obj)
+        alertas = self._collect_alerts(obj)
+        alerta = self._resolve_primary_alert(obj, alertas)
         sensor = self._resolve_origin_sensor(obj, alerta)
         ev = obj.evidencia_preditiva if isinstance(obj.evidencia_preditiva, dict) else {}
         sensor_id = sensor.pk if sensor else ev.get('sensor_id')
         sensor_nome = (sensor.nome if sensor else None) or ev.get('sensor_nome') or ''
         sensor_tipo = sensor.get_tipo_display() if sensor else ''
         unidade = (sensor.unidade_medida if sensor else None) or ev.get('unidade_medida') or ''
+
+        total_ocorrencias = len(alertas)
+        nivel_pico = max(
+            (a.nivel for a in alertas if a.nivel in _ALERT_LEVEL_WEIGHT),
+            key=_ALERT_LEVEL_WEIGHT.__getitem__,
+            default=None,
+        )
+        alerta_ativo = any(a.status == 'ativo' and a.data_normalizacao is None for a in alertas)
+        normalizados = [a.data_normalizacao for a in alertas if a.data_normalizacao is not None]
+        normalizado_em_agg = None if alerta_ativo else (
+            max(normalizados) if normalizados else (alerta.data_normalizacao if alerta else None)
+        )
 
         if obj.tipo_os == 'preditiva' and ev.get('registrado_em'):
             analise = ev.get('analise') or {}
@@ -169,24 +229,62 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 else None
             )
             det = (alerta.dados_deteccao or {}) if alerta else {}
+            unit = ev.get('unidade_medida') or unidade
+            unit_s = f' {unit}' if unit else ''
+            sensor_label = _clean_sensor_label(ev.get('sensor_nome') or sensor_nome)
+            direcao_txt = {
+                'increasing': 'crescente',
+                'decreasing': 'decrescente',
+            }.get(analise.get('direction'), 'anômala')
+            previsao_horas = analise.get('projected_breach_hours')
+            if isinstance(previsao_horas, (int, float)) and isinstance(limite, (int, float)):
+                causa_curta = (
+                    f'Tendência {direcao_txt}: previsão de atingir '
+                    f'{_fmt_metric(limite)}{unit_s} em {_fmt_duration_hours(previsao_horas)}'
+                )
+            else:
+                causa_curta = f'Tendência {direcao_txt} confirmada em {sensor_label}'
+            ritmo = analise.get('slope_per_hour')
+            if (
+                isinstance(valor, (int, float))
+                and isinstance(limite, (int, float))
+                and isinstance(pct, (int, float))
+                and isinstance(ritmo, (int, float))
+            ):
+                sinal = '+' if ritmo > 0 else ''
+                motivo_abertura = (
+                    f'{sensor_label} em {_fmt_metric(valor)}{unit_s} '
+                    f'({_fmt_metric(pct)}% do limite de {_fmt_metric(limite)}{unit_s}), '
+                    f'ritmo de {sinal}{_fmt_metric(ritmo)}{unit_s}/h.'
+                )
+            else:
+                motivo_abertura = ev.get('resumo') or ''
             payload = {
                 'origem': 'preditiva',
                 'origem_label': 'Tendência preditiva',
+                'modo_abertura': 'automatica',
+                'modo_abertura_label': 'Automática',
+                'causa_curta': causa_curta,
+                'motivo_abertura': motivo_abertura,
                 'resumo': ev.get('resumo') or '',
                 'sensor_id': ev.get('sensor_id') or sensor_id,
                 'sensor_nome': ev.get('sensor_nome') or sensor_nome or None,
                 'sensor_tipo': sensor_tipo or None,
-                'unidade_medida': ev.get('unidade_medida') or unidade,
+                'unidade_medida': unit,
                 'valor_observado': valor,
                 'limite_operacional': limite,
                 'percentual_limite': pct,
-                'ritmo_por_hora': analise.get('slope_per_hour'),
+                'faixa_disparo_pct': None,
+                'limites_pct': None,
+                'ritmo_por_hora': ritmo,
                 'direcao': analise.get('direction'),
                 'previsao_limite_em': analise.get('projected_breach_at'),
-                'previsao_horas': analise.get('projected_breach_hours'),
+                'previsao_horas': previsao_horas,
                 'nivel_inicial': det.get('nivel') or ev.get('nivel'),
-                'nivel_maximo': alerta.nivel if alerta else ev.get('nivel'),
-                'normalizado_em': alerta.data_normalizacao if alerta else None,
+                'nivel_maximo': nivel_pico or (alerta.nivel if alerta else ev.get('nivel')),
+                'total_ocorrencias': max(total_ocorrencias, 1 if alerta else 0),
+                'alerta_ativo': alerta_ativo,
+                'normalizado_em': normalizado_em_agg,
                 'texto_limpo': None,
             }
             return DiagnosticoAberturaOSSerializer(payload).data
@@ -216,16 +314,56 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 if isinstance(valor, (int, float)) and isinstance(limite, (int, float)) and limite > 0
                 else None
             )
+            limites_raw = (
+                analise_det.get('limites_pct')
+                or analise_det.get('limites_na_abertura_pct')
+                or analise_cur.get('limites_pct')
+                or analise_cur.get('limites_na_abertura_pct')
+            )
+            limites_pct = None
+            if isinstance(limites_raw, dict) and limites_raw:
+                limites_pct = {
+                    k: float(v)
+                    for k, v in limites_raw.items()
+                    if k in _ALERT_LEVEL_WEIGHT and isinstance(v, (int, float))
+                } or None
+            if limites_pct is None and sensor is not None:
+                limites_pct = {
+                    'baixo': float(sensor.limite_alerta_baixo_pct if sensor.limite_alerta_baixo_pct is not None else 70.0),
+                    'medio': float(sensor.limite_alerta_medio_pct if sensor.limite_alerta_medio_pct is not None else 85.0),
+                    'critico': float(sensor.limite_alerta_critico_pct if sensor.limite_alerta_critico_pct is not None else 100.0),
+                }
+            nivel_inicial = det.get('nivel') or alerta.nivel
+            faixa_disparo_pct = (
+                limites_pct.get(nivel_inicial)
+                if limites_pct and nivel_inicial in limites_pct
+                else None
+            )
+            sensor_label = _clean_sensor_label(nome_sensor)
+            alvo = sensor_tipo or sensor_label
+            if nivel_inicial and faixa_disparo_pct is not None:
+                causa_curta = (
+                    f'{alvo} atingiu alerta {_nivel_label(nivel_inicial)} '
+                    f'(≥ {_fmt_metric(faixa_disparo_pct)}% do limite)'
+                )
+            else:
+                causa_curta = f'{alvo} atingiu limite operacional'
+
             if isinstance(valor, (int, float)) and isinstance(limite, (int, float)) and limite > 0:
+                unit_suffix = f' {unidade_det}' if unidade_det else ''
                 resumo = (
-                    f'Sensor {nome_sensor or "de monitoramento"} registrou '
-                    f'{valor:g} {unidade_det} ({pct:g}% do limite de {limite:g} {unidade_det}).'
+                    f'{sensor_label} registrou '
+                    f'{_fmt_metric(valor)}{unit_suffix} ({_fmt_metric(pct)}% do limite de {_fmt_metric(limite)}{unit_suffix}).'
                 ).strip()
             else:
                 resumo = det.get('descricao') or alerta.descricao or ''
             payload = {
                 'origem': 'limite',
                 'origem_label': 'Alerta por limite operacional',
+                'modo_abertura': 'automatica',
+                'modo_abertura_label': 'Automática',
+                'causa_curta': causa_curta,
+                'motivo_abertura': resumo,
                 'resumo': resumo,
                 'sensor_id': det.get('sensor_id') or sensor_id,
                 'sensor_nome': nome_sensor or None,
@@ -234,13 +372,17 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 'valor_observado': valor,
                 'limite_operacional': limite,
                 'percentual_limite': pct,
+                'faixa_disparo_pct': faixa_disparo_pct,
+                'limites_pct': limites_pct,
                 'ritmo_por_hora': None,
                 'direcao': None,
                 'previsao_limite_em': None,
                 'previsao_horas': None,
-                'nivel_inicial': det.get('nivel'),
-                'nivel_maximo': alerta.nivel,
-                'normalizado_em': alerta.data_normalizacao,
+                'nivel_inicial': nivel_inicial,
+                'nivel_maximo': nivel_pico or alerta.nivel,
+                'total_ocorrencias': total_ocorrencias,
+                'alerta_ativo': alerta_ativo,
+                'normalizado_em': normalizado_em_agg,
                 'texto_limpo': None,
             }
             return DiagnosticoAberturaOSSerializer(payload).data
@@ -248,15 +390,23 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
         problema_texto, _ = _split_service_report(obj.descricao)
         if obj.tipo_os == 'preventiva':
             origem_label = 'Manutenção preventiva'
+            causa_curta = 'Manutenção preventiva programada'
         elif obj.tipo_os == 'preditiva':
             origem_label = 'Inspeção preditiva'
+            causa_curta = 'Inspeção preditiva manual'
         elif alerta:
             origem_label = 'Ocorrência de alerta'
+            causa_curta = alerta.tipo_alerta or 'Alerta manual registrado'
         else:
             origem_label = 'Solicitação manual'
+            causa_curta = 'Solicitação corretiva manual'
         payload = {
             'origem': alerta.origem if alerta else 'manual',
             'origem_label': origem_label,
+            'modo_abertura': 'manual',
+            'modo_abertura_label': 'Manual',
+            'causa_curta': causa_curta,
+            'motivo_abertura': problema_texto,
             'resumo': problema_texto,
             'sensor_id': sensor_id,
             'sensor_nome': sensor_nome or None,
@@ -265,13 +415,17 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             'valor_observado': None,
             'limite_operacional': sensor.limite_alerta if sensor else None,
             'percentual_limite': None,
+            'faixa_disparo_pct': None,
+            'limites_pct': None,
             'ritmo_por_hora': None,
             'direcao': None,
             'previsao_limite_em': None,
             'previsao_horas': None,
             'nivel_inicial': (alerta.dados_deteccao or {}).get('nivel') if alerta else None,
-            'nivel_maximo': alerta.nivel if alerta else None,
-            'normalizado_em': alerta.data_normalizacao if alerta else None,
+            'nivel_maximo': nivel_pico or (alerta.nivel if alerta else None),
+            'total_ocorrencias': total_ocorrencias,
+            'alerta_ativo': alerta_ativo,
+            'normalizado_em': normalizado_em_agg,
             'texto_limpo': problema_texto,
         }
         return DiagnosticoAberturaOSSerializer(payload).data

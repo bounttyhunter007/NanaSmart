@@ -109,7 +109,7 @@ createApp({
     const filters = reactive({
       equipamentos: { search: '', status: '', empresa: '', setor: '' },
       alertas: { search: '', nivel: '', origem: '', equipamento: '', sensor: '', from: '', to: '', status: '', setor: '' },
-      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
+      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
       historico: { search: '', data_de: '', data_ate: '', custo_min: '', custo_max: '' },
       empresas: { search: '' },
       usuarios: { search: '' },
@@ -386,7 +386,7 @@ createApp({
     }
     function togglePerformance(event) { performanceOpen.value = event.target.open; if (performanceOpen.value) fetchDashboard({ silent: true }); }
     function openDashboardOrders(scope = '') {
-      Object.assign(filters.ordens, { search: '', status: ['pendente', 'andamento'].includes(scope) ? scope : 'abertas', prioridade: '', tipo_os: '', abertas: true,
+      Object.assign(filters.ordens, { search: '', status: ['pendente', 'andamento'].includes(scope) ? scope : 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
         responsavel_escopo: scope === 'livres' ? 'livres' : isTecnico.value ? 'minhas' : '', equipamento: dashEquipamento.value, setor: dashSetor.value, risco_seguranca: '' });
       return navigate('ordens');
     }
@@ -1099,7 +1099,7 @@ createApp({
         toast('Não foi possível copiar automaticamente.', 'error');
       }
     }
-    const orderExtraFilters = computed(() => [filters.ordens.tipo_os, filters.ordens.responsavel_escopo, filters.ordens.risco_seguranca].filter(Boolean).length);
+    const orderExtraFilters = computed(() => [filters.ordens.origem_abertura, filters.ordens.tipo_os, filters.ordens.responsavel_escopo, filters.ordens.risco_seguranca].filter(Boolean).length);
     let orderDetailRequest = 0;
     let orderDetailTrigger = null;
     const orderStatusLabel = status => ({ pendente: 'Pendente', andamento: 'Em andamento', concluida: 'Concluída', cancelada: 'Cancelada' }[status] || '—');
@@ -1119,34 +1119,119 @@ createApp({
       if (order.tipo_os === 'preditiva' && ev?.registrado_em) {
         const val = ev.analise?.current_value ?? null;
         const lim = ev.limite_operacional ?? null;
+        const pct = val != null && lim > 0 ? Math.round((val / lim) * 1000) / 10 : null;
+        const hrs = ev.analise?.projected_breach_hours ?? null;
+        const dir = ev.analise?.direction === 'decreasing' ? 'decrescente' : ev.analise?.direction === 'increasing' ? 'crescente' : 'anômala';
+        const unit = ev.unidade_medida || '';
+        const unitS = unit ? ' ' + unit : '';
+        const causaCurta = hrs != null && lim != null
+          ? `Tendência ${dir}: previsão de atingir ${formatNumber(lim)}${unitS} em ${trendMinutes(hrs * 60)}`
+          : `Tendência ${dir} confirmada em ${ev.sensor_nome || 'sensor monitorado'}`;
         return {
-          origem: 'preditiva', origem_label: 'Tendência preditiva', resumo: ev.resumo || '',
+          origem: 'preditiva', origem_label: 'Tendência preditiva',
+          modo_abertura: 'automatica', modo_abertura_label: 'Automática',
+          causa_curta: causaCurta, motivo_abertura: ev.resumo || '',
+          resumo: ev.resumo || '',
           sensor_id: ev.sensor_id || order.sensor_origem || null,
           sensor_nome: ev.sensor_nome || null, sensor_tipo: null,
-          unidade_medida: ev.unidade_medida || '', valor_observado: val, limite_operacional: lim,
-          percentual_limite: val != null && lim > 0 ? Math.round((val / lim) * 1000) / 10 : null,
+          unidade_medida: unit, valor_observado: val, limite_operacional: lim,
+          percentual_limite: pct, faixa_disparo_pct: null, limites_pct: null,
           ritmo_por_hora: ev.analise?.slope_per_hour ?? null, direcao: ev.analise?.direction || null,
           previsao_limite_em: ev.analise?.projected_breach_at || null,
-          previsao_horas: ev.analise?.projected_breach_hours ?? null,
-          nivel_inicial: null, nivel_maximo: null, normalizado_em: null, texto_limpo: null,
+          previsao_horas: hrs,
+          nivel_inicial: null, nivel_maximo: null,
+          total_ocorrencias: order.historico_alertas?.length || 0, alerta_ativo: false,
+          normalizado_em: null, texto_limpo: null,
         };
       }
       const raw = String(order.descricao || '').split(/\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*/i)[0].trim();
+      const causaCurta = order.tipo_os === 'preventiva'
+        ? 'Manutenção preventiva programada'
+        : order.tipo_os === 'preditiva'
+          ? 'Inspeção preditiva manual'
+          : 'Solicitação corretiva manual';
       return {
         origem: 'manual',
         origem_label: order.tipo_os === 'preventiva' ? 'Manutenção preventiva' : order.tipo_os === 'preditiva' ? 'Inspeção preditiva' : 'Solicitação manual',
+        modo_abertura: 'manual', modo_abertura_label: 'Manual',
+        causa_curta: causaCurta, motivo_abertura: raw,
         resumo: raw, sensor_id: order.sensor_origem || null, sensor_nome: null, sensor_tipo: null,
         unidade_medida: '', valor_observado: null, limite_operacional: null, percentual_limite: null,
+        faixa_disparo_pct: null, limites_pct: null,
         ritmo_por_hora: null, direcao: null, previsao_limite_em: null, previsao_horas: null,
-        nivel_inicial: null, nivel_maximo: null, normalizado_em: null, texto_limpo: raw,
+        nivel_inicial: null, nivel_maximo: null,
+        total_ocorrencias: order.historico_alertas?.length || 0, alerta_ativo: false,
+        normalizado_em: null, texto_limpo: raw,
       };
     }
 
     function orderMeter(diag) {
       if (!diag || diag.valor_observado == null || !diag.limite_operacional || diag.limite_operacional <= 0) return null;
       const pct = diag.percentual_limite != null ? Number(diag.percentual_limite) : Math.round((diag.valor_observado / diag.limite_operacional) * 1000) / 10;
-      const tone = pct >= 100 ? 'danger' : pct >= 80 ? 'warn' : 'ok';
-      return { pct, width: Math.max(4, Math.min(100, pct)), tone };
+      const criticoPct = Number(diag.limites_pct?.critico ?? 100);
+      const medioPct = Number(diag.limites_pct?.medio ?? 80);
+      let tone = 'ok';
+      if (diag.nivel_maximo === 'critico' || pct >= criticoPct) tone = 'danger';
+      else if (diag.nivel_maximo === 'medio' || pct >= medioPct) tone = 'warn';
+      else if (diag.origem === 'limite' || diag.origem === 'preditiva') tone = 'alert-low';
+      return { pct, width: Math.max(4, Math.min(100, pct)), tone, thresholds: diag.limites_pct || null };
+    }
+
+    function orderCauseSummary(order) {
+      const diag = orderDiagnosis(order);
+      if (!diag) return null;
+      const meter = orderMeter(diag);
+      const key = diag.origem === 'preditiva'
+        ? 'preditiva'
+        : diag.origem === 'limite'
+          ? 'limite'
+          : (order.alerta_origem || diag.nivel_maximo || diag.nivel_inicial)
+            ? 'alerta_manual'
+            : order.tipo_os === 'preventiva'
+              ? 'preventiva'
+              : 'manual';
+      const meta = {
+        limite: { icon: '⚡', badgeLabel: 'Limite de sensor' },
+        preditiva: { icon: '📈', badgeLabel: 'Tendência preditiva' },
+        alerta_manual: { icon: '🔔', badgeLabel: 'Alerta manual' },
+        preventiva: { icon: '🗓', badgeLabel: 'Plano preventivo' },
+        manual: { icon: '✋', badgeLabel: 'Abertura manual' },
+      }[key];
+      const modeLabel = diag.modo_abertura_label || (['limite', 'preditiva'].includes(diag.origem) ? 'Automática' : 'Manual');
+      const fallbackHeadline = {
+        limite: 'Limite operacional atingido',
+        preditiva: 'Tendência preditiva detectada',
+        alerta_manual: 'Alerta manual registrado',
+        preventiva: 'Manutenção preventiva programada',
+        manual: 'Solicitação corretiva manual',
+      }[key];
+      const headline = diag.causa_curta || fallbackHeadline;
+      let fullDetail = '';
+      if (diag.sensor_nome && diag.valor_observado != null && diag.limite_operacional != null) {
+        const unit = diag.unidade_medida ? ' ' + diag.unidade_medida : '';
+        const pctTxt = diag.percentual_limite != null ? ` (${formatNumber(diag.percentual_limite)}%)` : '';
+        const base = `${diag.sensor_nome}: ${formatNumber(diag.valor_observado)} / ${formatNumber(diag.limite_operacional)}${unit}${pctTxt}`;
+        fullDetail = diag.origem === 'preditiva' && diag.previsao_horas != null
+          ? `${base} · previsão em ${trendMinutes(diag.previsao_horas * 60)}`
+          : base;
+      } else {
+        fullDetail = (diag.motivo_abertura || diag.texto_limpo || diag.resumo || '').replace(/\s+/g, ' ').trim();
+      }
+      const detail = fullDetail.length > 110 ? fullDetail.slice(0, 110).trimEnd() + '…' : fullDetail;
+      const occurrences = diag.total_ocorrencias ?? (order.historico_alertas?.length || 0);
+      return {
+        key,
+        icon: meta.icon,
+        badgeLabel: meta.badgeLabel,
+        modeLabel,
+        headline,
+        detail,
+        fullDetail,
+        meter,
+        occurrences,
+        peakLevel: diag.nivel_maximo || null,
+        activeAlert: Boolean(diag.alerta_ativo),
+      };
     }
 
     function orderProblemPreview(order) {
@@ -1213,7 +1298,7 @@ createApp({
 
     function applyOrderQuickFilter(preset) {
       Object.assign(filters.ordens, {
-        status: 'abertas', prioridade: '', tipo_os: '', responsavel_escopo: '', risco_seguranca: '',
+        status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', responsavel_escopo: '', risco_seguranca: '',
       });
       if (preset === 'minhas') filters.ordens.responsavel_escopo = 'minhas';
       else if (preset === 'livres') filters.ordens.responsavel_escopo = 'livres';
@@ -1226,10 +1311,10 @@ createApp({
     function isOrderQuickFilterActive(preset) {
       const f = filters.ordens;
       if (f.status !== 'abertas') return false;
-      if (preset === 'abertas') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
-      if (preset === 'minhas') return f.responsavel_escopo === 'minhas' && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
-      if (preset === 'livres') return f.responsavel_escopo === 'livres' && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
-      if (preset === 'a_definir') return f.prioridade === 'a_definir' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca;
+      if (preset === 'abertas') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'minhas') return f.responsavel_escopo === 'minhas' && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'livres') return f.responsavel_escopo === 'livres' && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'a_definir') return f.prioridade === 'a_definir' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
       if (preset === 'risco') return f.risco_seguranca === 'true';
       if (preset === 'preditivas') return f.tipo_os === 'preditiva' && !f.risco_seguranca;
       return false;
@@ -1299,7 +1384,7 @@ createApp({
     let orderRequest = 0;
     function orderParams() {
       const p = new URLSearchParams();
-      for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os', 'risco_seguranca']) {
+      for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os', 'origem_abertura', 'risco_seguranca']) {
         if (filters.ordens[key]) p.set(key, String(filters.ordens[key]));
       }
       if (filters.ordens.status === 'abertas') p.set('abertas', 'true');
@@ -1328,7 +1413,7 @@ createApp({
     }
     function selectOrderPriority(value) { filters.ordens.prioridade = value; return fetchOrdens(); }
     function clearOrderFilters() {
-      Object.assign(filters.ordens, { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true,
+      Object.assign(filters.ordens, { search: '', status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
         responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' });
       return fetchOrdens();
     }
@@ -3285,7 +3370,7 @@ createApp({
       osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, saveOsPrompt, loadOtherPrompts,
       orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters,
       urgencyLabel, urgencyBadge, probabilityLabel, probabilityBadge, actionTypeLabel, actionTypeBadge,
-      orderDiagnosis, orderMeter, orderProblemPreview, fmtRelativeAge, fmtShortDate, fmtCurrency,
+      orderDiagnosis, orderMeter, orderCauseSummary, orderProblemPreview, fmtRelativeAge, fmtShortDate, fmtCurrency,
       applyOrderQuickFilter, isOrderQuickFilterActive,
       alertLevelLabel, orderEscalations, orderLastEscalation, fmtTimestamp,
       orderState, orderParams, selectOrderPriority, clearOrderFilters, equipmentGuide, equipmentAssessment, criteriaModal,

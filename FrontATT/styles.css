@@ -5242,7 +5242,62 @@ html.light-mode .os-sensor-meter.is-warn .os-meter-val, html.light-mode .os-sens
 html.light-mode .os-sensor-meter.is-danger .os-meter-val, html.light-mode .os-sensor-meter.is-danger .os-meter-pct { color:#b91c1c; }
 html.light-mode .os-ai-attention h4 { color:#9a5300; }
 
+/* Barra unificada e coluna dedicada de Causa da Abertura */
+.os-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px; margin:0 0 14px; }
+.os-priority-tabs.is-compact { margin:0; padding:0; gap:5px; flex-shrink:0; }
+.os-priority-tabs.is-compact .os-priority-tab { padding:7px 12px; font-size:12px; min-height:36px; }
+.os-toolbar .order-filters { flex:1 1 420px; margin:0; }
+
+.abc-orders-table .order-list-title { width:26%; }
+.os-col-cause { width:34%; min-width:250px; }
+.os-col-attendance { min-width:165px; }
+.os-col-attendance small { margin-top:4px; }
+.os-col-attendance .order-list-dates { min-width:0; margin-top:6px; }
+.os-col-actions { width:1%; white-space:nowrap; }
+
+.os-cause-trigger { display:flex; flex-direction:column; gap:5px; width:100%; padding:10px 12px; border-radius:9px; border:1px solid var(--edge); background:var(--s1); text-align:left; color:inherit; font:inherit; cursor:pointer; transition:border-color .15s, background .15s, transform .15s; }
+.os-cause-trigger:hover { border-color:var(--ice); background:var(--s2); transform:translateY(-1px); }
+.os-cause-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.os-cause-badge { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font:600 10.5px/1.4 var(--mono); border:1px solid var(--edge); background:var(--s3); color:var(--t2); }
+.os-cause-badge.is-limite { color:var(--warn); border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.1); }
+.os-cause-badge.is-preditiva { color:#c996ff; border-color:rgba(201,150,255,.35); background:rgba(201,150,255,.1); }
+.os-cause-badge.is-alerta_manual { color:var(--rose); border-color:rgba(255,79,123,.35); background:rgba(255,79,123,.1); }
+.os-cause-badge.is-preventiva { color:var(--mint); border-color:rgba(0,229,176,.35); background:rgba(0,229,176,.1); }
+.os-cause-badge.is-manual { color:var(--ice); border-color:rgba(56,182,255,.35); background:rgba(56,182,255,.1); }
+.os-cause-level { font-size:10px !important; padding:2px 7px !important; }
+.os-cause-recurrence { display:inline-flex; align-items:center; padding:2px 7px; border-radius:999px; font:700 10px/1.4 var(--mono); background:var(--s3); border:1px solid var(--wire); color:var(--t2); }
+.os-cause-headline { display:block; color:var(--t1); font:600 12.5px/1.4 var(--body); overflow-wrap:anywhere; }
+.os-cause-detail { margin:0; color:var(--t3); font-size:12px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.os-cause-meter { width:100%; height:5px; border-radius:999px; background:var(--s3); overflow:hidden; margin-top:2px; border:1px solid var(--edge); }
+.os-cause-meter-fill { display:block; height:100%; border-radius:999px; background:var(--ice); }
+.os-cause-meter.is-danger .os-cause-meter-fill { background:var(--danger); }
+.os-cause-meter.is-warn .os-cause-meter-fill { background:var(--warn); }
+.os-cause-meter.is-alert-low .os-cause-meter-fill { background:var(--ice); }
+.os-cause-meter.is-ok .os-cause-meter-fill { background:var(--mint); }
+
+.os-card-cause { display:flex; flex-direction:column; gap:6px; padding:11px 12px; border-radius:9px; border:1px solid var(--edge); background:var(--s1); margin:6px 0; cursor:pointer; }
+.os-card-cause:hover { border-color:var(--ice); }
+
+/* Detalhe da Causa da Abertura no Modal */
+.os-detail-cause-banner { padding:10px 14px; border-radius:9px; background:var(--s2); border:1px solid var(--edge); margin-bottom:14px; color:var(--t1); font-size:14px; line-height:1.5; }
+.os-detail-cause-banner strong { font-weight:600; }
+.os-active-alert-tag { padding:3px 9px; border-radius:999px; background:rgba(255,45,45,.14); border:1px solid rgba(255,45,45,.38); color:#ff6b6b; font:600 11px/1.3 var(--body); }
+.os-meter-thresholds { font:500 11px/1.4 var(--mono); color:var(--t4); margin-top:2px; }
+.os-sensor-meter.is-alert-low .os-meter-val, .os-sensor-meter.is-alert-low .os-meter-pct { color:var(--ice); }
+.os-sensor-meter.is-alert-low .os-meter-fill { background:var(--ice); }
+.os-cause-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+
+html.light-mode .os-cause-badge.is-limite { color:#9a5300; border-color:rgba(154,83,0,.3); background:rgba(154,83,0,.08); }
+html.light-mode .os-cause-badge.is-preditiva { color:#6b35b8; border-color:rgba(107,53,184,.3); background:rgba(107,53,184,.08); }
+html.light-mode .os-cause-badge.is-alerta_manual { color:#be123c; border-color:rgba(190,18,60,.3); background:rgba(190,18,60,.08); }
+html.light-mode .os-cause-badge.is-preventiva { color:#007a5e; border-color:rgba(0,122,94,.3); background:rgba(0,122,94,.08); }
+html.light-mode .os-cause-badge.is-manual { color:#0369a1; border-color:rgba(3,105,161,.3); background:rgba(3,105,161,.08); }
+html.light-mode .os-active-alert-tag { color:#b91c1c; background:rgba(185,28,28,.08); border-color:rgba(185,28,28,.3); }
+html.light-mode .os-sensor-meter.is-alert-low .os-meter-val, html.light-mode .os-sensor-meter.is-alert-low .os-meter-pct { color:#0369a1; }
+
 @media (max-width:760px) {
+  .os-toolbar { align-items:stretch; }
+  .os-toolbar .order-filters { flex-basis:100%; }
   .os-triage-chip { flex:1 1 calc(50% - 10px); min-width:0; }
   .os-diag-metrics { grid-template-columns:1fr; }
   .os-meta-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }

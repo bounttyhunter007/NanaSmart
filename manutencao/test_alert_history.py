@@ -165,16 +165,48 @@ class OrderAlertHistoryTests(APITestCase):
     def test_diagnostico_estruturado_setor_e_resumo_fila_na_api(self):
         from ativos.models import EquipamentoLocalizacao
         EquipamentoLocalizacao.objects.create(equipamento=self.equipamento, setor='Casa de Bombas')
+        self.sensor.nome = 'Sensor de Pressão'
+        self.sensor.save(update_fields=['nome'])
         self.leitura(85, 0)
         ordem = OrdemServico.objects.get()
         detalhe = self.detalhe(ordem)
         self.assertEqual(detalhe['equipamento_setor'], 'Casa de Bombas')
-        self.assertEqual(detalhe['sensor_origem_info']['nome'], 'Pressão')
+        self.assertEqual(detalhe['sensor_origem_info']['nome'], 'Sensor de Pressão')
         diag = detalhe['diagnostico_abertura']
         self.assertEqual(diag['origem'], 'limite')
+        self.assertEqual(diag['modo_abertura'], 'automatica')
+        self.assertEqual(diag['modo_abertura_label'], 'Automática')
+        self.assertIn('atingiu alerta Médio', diag['causa_curta'])
+        self.assertNotIn('Sensor Sensor', diag['motivo_abertura'])
+        self.assertEqual(diag['faixa_disparo_pct'], 85.0)
+        self.assertEqual(diag['limites_pct'], {'baixo': 70.0, 'medio': 85.0, 'critico': 100.0})
+        self.assertEqual(diag['total_ocorrencias'], 1)
+        self.assertTrue(diag['alerta_ativo'])
         self.assertEqual(diag['valor_observado'], 85.0)
         self.assertEqual(diag['limite_operacional'], 100.0)
         self.assertEqual(diag['percentual_limite'], 85.0)
         lista = self.client.get(reverse('ordens-servico-list')).data
         self.assertEqual(lista['resumo_fila']['abertas'], 1)
         self.assertEqual(lista['resumo_fila']['sem_responsavel'], 1)
+
+    def test_recorrencia_pico_e_filtro_origem_abertura(self):
+        for minuto, valor in enumerate((70, 10, 10, 100)):
+            self.leitura(valor, minuto)
+        ordem_limite = OrdemServico.objects.get()
+        ordem_manual = OrdemServico.objects.create(
+            equipamento=self.equipamento,
+            tipo_os='preventiva',
+            titulo='Lubrificação semanal',
+            descricao='Verificar nível de óleo.',
+        )
+        diag = self.detalhe(ordem_limite)['diagnostico_abertura']
+        self.assertEqual(diag['total_ocorrencias'], 2)
+        self.assertEqual(diag['nivel_inicial'], 'baixo')
+        self.assertEqual(diag['nivel_maximo'], 'critico')
+        self.assertTrue(diag['alerta_ativo'])
+
+        resp_limite = self.client.get(reverse('ordens-servico-list'), {'origem_abertura': 'limite'}).data
+        self.assertEqual([item['id'] for item in resp_limite['results']], [ordem_limite.pk])
+
+        resp_manual = self.client.get(reverse('ordens-servico-list'), {'origem_abertura': 'manual'}).data
+        self.assertEqual([item['id'] for item in resp_manual['results']], [ordem_manual.pk])

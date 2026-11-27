@@ -244,3 +244,85 @@ test('triagem rápida da fila aplica filtros no servidor e preview estruturado r
   assert.match(preview.text, /Temp\. Mancal/);
   assert.match(preview.text, /45 min/);
 });
+
+test('orderCauseSummary resume causas automáticas e manuais, faixas reais e filtro origem_abertura', () => {
+  const { app } = fixture(() => ({}));
+  const osLimite = {
+    id: 1,
+    tipo_os: 'corretiva',
+    diagnostico_abertura: {
+      origem: 'limite',
+      origem_label: 'Alerta por limite operacional',
+      modo_abertura: 'automatica',
+      modo_abertura_label: 'Automática',
+      causa_curta: 'Vibração atingiu alerta Baixo (≥ 65% do limite)',
+      motivo_abertura: 'Sensor de Vibracao registrou 4,58 mm/s RMS (65,4% do limite de 7 mm/s RMS).',
+      sensor_nome: 'Sensor de Vibracao',
+      unidade_medida: 'mm/s RMS',
+      valor_observado: 4.58,
+      limite_operacional: 7.0,
+      percentual_limite: 65.4,
+      limites_pct: { baixo: 65, medio: 80, critico: 95 },
+      nivel_inicial: 'baixo',
+      nivel_maximo: 'baixo',
+      total_ocorrencias: 1,
+      alerta_ativo: false,
+    },
+  };
+  const cLimite = app.orderCauseSummary(osLimite);
+  assert.equal(cLimite.key, 'limite');
+  assert.equal(cLimite.badgeLabel, 'Limite de sensor');
+  assert.equal(cLimite.meter.tone, 'alert-low');
+  assert.equal(cLimite.occurrences, 1);
+
+  const osRecorrente = {
+    id: 2,
+    tipo_os: 'corretiva',
+    diagnostico_abertura: {
+      ...osLimite.diagnostico_abertura,
+      nivel_maximo: 'critico',
+      total_ocorrencias: 23,
+      alerta_ativo: true,
+    },
+  };
+  const cRecorrente = app.orderCauseSummary(osRecorrente);
+  assert.equal(cRecorrente.peakLevel, 'critico');
+  assert.equal(cRecorrente.occurrences, 23);
+  assert.equal(cRecorrente.meter.tone, 'danger');
+  assert.equal(cRecorrente.activeAlert, true);
+
+  const osPreditiva = {
+    id: 3,
+    tipo_os: 'preditiva',
+    diagnostico_abertura: {
+      origem: 'preditiva',
+      modo_abertura_label: 'Automática',
+      causa_curta: 'Tendência crescente: previsão de atingir 85 °C em 55 min',
+      sensor_nome: 'Sensor de Temperatura',
+      unidade_medida: '°C',
+      valor_observado: 83.1,
+      limite_operacional: 85,
+      percentual_limite: 97.8,
+      previsao_horas: 0.91,
+      total_ocorrencias: 1,
+      alerta_ativo: true,
+    },
+  };
+  const cPred = app.orderCauseSummary(osPreditiva);
+  assert.equal(cPred.key, 'preditiva');
+  assert.match(cPred.detail, /55 min/);
+
+  const osPreventiva = { id: 4, tipo_os: 'preventiva', descricao: 'Inspeção de filtros e correias.' };
+  const cPrev = app.orderCauseSummary(osPreventiva);
+  assert.equal(cPrev.key, 'preventiva');
+  assert.equal(cPrev.badgeLabel, 'Plano preventivo');
+  assert.match(cPrev.detail, /Inspeção de filtros/);
+
+  const osManual = { id: 5, tipo_os: 'corretiva', descricao: 'Ruído anormal no mancal.' };
+  const cMan = app.orderCauseSummary(osManual);
+  assert.equal(cMan.key, 'manual');
+  assert.equal(cMan.badgeLabel, 'Abertura manual');
+
+  app.filters.ordens.origem_abertura = 'limite';
+  assert.equal(app.orderParams().get('origem_abertura'), 'limite');
+});

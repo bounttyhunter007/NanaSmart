@@ -12,10 +12,33 @@ class OrdemServicoFilter(df_filters.FilterSet):
     sensor_origem = df_filters.NumberFilter(method='filter_sensor')
     historico_preditivo = df_filters.BooleanFilter(method='filter_predictive_history')
     risco_seguranca = df_filters.BooleanFilter(field_name='risco_seguranca')
+    origem_abertura = df_filters.ChoiceFilter(
+        choices=[
+            ('limite', 'Limite operacional'),
+            ('tendencia', 'Tendência preditiva'),
+            ('manual', 'Manual / Preventiva'),
+        ],
+        method='filter_origin',
+    )
 
     class Meta:
         model = OrdemServico
-        fields = ['status', 'prioridade', 'equipamento', 'equipamento__empresa', 'responsavel', 'tipo_os', 'abertas', 'responsavel_escopo', 'setor', 'empresa', 'sensor_origem', 'historico_preditivo', 'risco_seguranca']
+        fields = ['status', 'prioridade', 'equipamento', 'equipamento__empresa', 'responsavel', 'tipo_os', 'abertas', 'responsavel_escopo', 'setor', 'empresa', 'sensor_origem', 'historico_preditivo', 'risco_seguranca', 'origem_abertura']
+
+    def filter_origin(self, qs, name, value):
+        if value == 'limite':
+            return qs.filter(Q(alerta_origem__origem='limite') | Q(alertas_relacionados__origem='limite')).distinct()
+        if value == 'tendencia':
+            return qs.filter(
+                Q(alerta_origem__origem='tendencia') | (Q(tipo_os='preditiva') & ~Q(evidencia_preditiva={}))
+            ).distinct()
+        if value == 'manual':
+            return qs.filter(
+                (Q(alerta_origem__isnull=True) & Q(alertas_relacionados__isnull=True)
+                 & ~(Q(tipo_os='preditiva') & ~Q(evidencia_preditiva={})))
+                | Q(alerta_origem__origem='manual')
+            ).distinct()
+        return qs
 
     def filter_sensor(self, qs, name, value):
         return qs.filter(Q(sensor_origem_id=value) | Q(sensor_origem__isnull=True, alerta_origem__sensor_id=value))

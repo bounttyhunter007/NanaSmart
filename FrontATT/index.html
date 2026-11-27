@@ -9,7 +9,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=20261127-os-ux">
+  <link rel="stylesheet" href="styles.css?v=20261127-os-cause">
   <style>
     .export-btns {
       display: flex;
@@ -452,28 +452,31 @@
             </template>
           </div>
 
-          <div class="os-priority-tabs" role="group" aria-label="Filtrar prioridade da OS">
-            <button v-for="p in [{value:'',label:'Todas'},{value:'A',label:'A — Alta'},{value:'B',label:'B — Média'},{value:'C',label:'C — Baixa'},{value:'a_definir',label:'A definir'}]" :key="p.value" class="os-priority-tab" :class="{active: filters.ordens.prioridade===p.value}" :aria-pressed="filters.ordens.prioridade===p.value" @click="selectOrderPriority(p.value)">{{ p.label }}</button>
+          <div class="os-toolbar">
+            <div class="os-priority-tabs is-compact" role="group" aria-label="Filtrar prioridade da OS">
+              <button v-for="p in [{value:'',label:'Todas',title:'Todas as prioridades'},{value:'A',label:'A',title:'A — Alta'},{value:'B',label:'B',title:'B — Média'},{value:'C',label:'C',title:'C — Baixa'},{value:'a_definir',label:'A definir',title:'Sem prioridade definida'}]" :key="p.value" class="os-priority-tab" :class="{active: filters.ordens.prioridade===p.value}" :title="p.title" :aria-label="p.title" :aria-pressed="filters.ordens.prioridade===p.value" @click="selectOrderPriority(p.value)">{{ p.label }}</button>
+            </div>
+            <div class="filter-bar order-filters">
+              <input class="filter-input" v-model="filters.ordens.search" aria-label="Buscar OS" placeholder="Buscar título ou descrição…" @input="debouncedFetch('or',fetchOrdens)" />
+              <select class="filter-select" v-model="filters.ordens.status" aria-label="Status da OS" @change="fetchOrdens()"><option value="abertas">Abertas</option><option value="">Todos os status</option><option value="pendente">Pendentes</option><option value="andamento">Em andamento</option><option value="concluida">Concluídas</option><option value="cancelada">Canceladas</option></select>
+              <details class="order-extra-filters"><summary>Mais filtros <span v-if="orderExtraFilters">({{ orderExtraFilters }} ativos)</span></summary><div>
+                <label>Causa da abertura<select class="filter-select" v-model="filters.ordens.origem_abertura" @change="fetchOrdens()"><option value="">Todas as causas</option><option value="limite">Limite de sensor</option><option value="tendencia">Tendência preditiva</option><option value="manual">Manual / Preventiva</option></select></label>
+                <label>Tipo de serviço<select class="filter-select" v-model="filters.ordens.tipo_os" @change="fetchOrdens()"><option value="">Todos os tipos</option><option value="preventiva">Preventiva</option><option value="corretiva">Corretiva</option><option value="preditiva">Preditiva</option></select></label>
+                <label>Responsável<select class="filter-select" v-model="filters.ordens.responsavel_escopo" @change="fetchOrdens()"><option value="">Todos os responsáveis</option><option value="minhas">Minhas O.S.</option><option value="livres">Sem responsável</option></select></label>
+                <label>Segurança<select class="filter-select" v-model="filters.ordens.risco_seguranca" @change="fetchOrdens()"><option value="">Com ou sem risco</option><option value="true">Somente com risco de segurança</option></select></label>
+              </div></details>
+              <button class="btn btn-ghost btn-sm" @click="clearOrderFilters">Limpar</button>
+              <details v-if="isAdminOrGestor" class="dashboard-export order-export"><summary class="btn btn-ghost btn-sm">Exportar ↓</summary><div><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','pdf')">PDF</button><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','excel')">Excel</button><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','csv')">CSV</button></div></details>
+            </div>
           </div>
-          <div class="filter-bar order-filters">
-            <input class="filter-input" v-model="filters.ordens.search" aria-label="Buscar OS" placeholder="Buscar título ou descrição…" @input="debouncedFetch('or',fetchOrdens)" />
-            <select class="filter-select" v-model="filters.ordens.status" aria-label="Status da OS" @change="fetchOrdens()"><option value="abertas">Abertas</option><option value="">Todos os status</option><option value="pendente">Pendentes</option><option value="andamento">Em andamento</option><option value="concluida">Concluídas</option><option value="cancelada">Canceladas</option></select>
-            <details class="order-extra-filters"><summary>Mais filtros <span v-if="orderExtraFilters">({{ orderExtraFilters }} ativos)</span></summary><div>
-              <label>Tipo de serviço<select class="filter-select" v-model="filters.ordens.tipo_os" @change="fetchOrdens()"><option value="">Todos os tipos</option><option value="preventiva">Preventiva</option><option value="corretiva">Corretiva</option><option value="preditiva">Preditiva</option></select></label>
-              <label>Responsável<select class="filter-select" v-model="filters.ordens.responsavel_escopo" @change="fetchOrdens()"><option value="">Todos os responsáveis</option><option value="minhas">Minhas O.S.</option><option value="livres">Sem responsável</option></select></label>
-              <label>Segurança<select class="filter-select" v-model="filters.ordens.risco_seguranca" @change="fetchOrdens()"><option value="">Com ou sem risco</option><option value="true">Somente com risco de segurança</option></select></label>
-            </div></details>
-            <button class="btn btn-ghost btn-sm" @click="clearOrderFilters">Limpar filtros</button>
-            <details v-if="isAdminOrGestor" class="dashboard-export order-export"><summary class="btn btn-ghost btn-sm">Exportar ↓</summary><div><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','pdf')">PDF</button><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','excel')">Excel</button><button class="btn btn-ghost btn-sm" @click="exportData('ordens-servico','csv')">CSV</button></div></details>
-          </div>
-          <p v-if="filters.ordens.equipamento || filters.ordens.setor" class="abc-note">Recorte atual: {{ filters.ordens.equipamento ? 'equipamento #' + filters.ordens.equipamento : '' }} {{ filters.ordens.setor }}. Use Limpar filtros para consultar os demais.</p>
+          <p v-if="filters.ordens.equipamento || filters.ordens.setor" class="abc-note">Recorte atual: {{ filters.ordens.equipamento ? 'equipamento #' + filters.ordens.equipamento : '' }} {{ filters.ordens.setor }}. Use Limpar para consultar os demais.</p>
           <p v-if="orderState.triage && !orderState.busy && isAdminOrGestor" class="abc-notice" role="status">{{ orderState.triage }} OS {{ orderState.triage===1 ? 'aguarda' : 'aguardam' }} definição de prioridade nos filtros atuais. A ausência de classe requer revisão do gestor.</p>
           <div v-if="orderState.error" class="abc-error" role="alert">{{ orderState.error }} <button class="btn btn-ghost btn-sm" @click="fetchOrdens()">Tentar novamente</button></div>
           <div v-else-if="orderState.busy" class="loading" role="status">Carregando ordens de serviço…</div>
           <div v-else-if="!lists.ordens.length" class="empty"><p>{{ orderState.total===0 ? 'Nenhuma OS cadastrada.' : 'Nenhuma OS corresponde a estes filtros.' }}</p><button v-if="orderState.total" class="btn btn-ghost" @click="clearOrderFilters">Limpar filtros</button></div>
           <template v-else>
-            <p class="order-sort-note">Ordenação operacional: Prioridade A → B → C · Mais antigas primeiro em cada classe.</p>
-            <div class="table-wrap abc-orders-table"><table><thead><tr><th scope="col">Prioridade</th><th scope="col">Ordem e problema</th><th scope="col">Atendimento</th><th scope="col">Aberta há</th><th scope="col">Ações</th></tr></thead><tbody>
+            <p class="order-sort-note">{{ orderState.count }} {{ orderState.count === 1 ? 'O.S. encontrada' : 'O.S. encontradas' }} · Ordenação: Prioridade A → C, mais antigas primeiro.</p>
+            <div class="table-wrap abc-orders-table"><table><thead><tr><th scope="col">Prioridade</th><th scope="col">Ordem e equipamento</th><th scope="col">Causa da abertura</th><th scope="col">Atendimento</th><th scope="col">Ações</th></tr></thead><tbody>
               <tr v-for="o in lists.ordens" :key="o.id" class="os-list-row" :class="{'has-risk': o.risco_seguranca}">
                 <td class="os-col-priority">
                   <span class="badge" :class="prioridadeBadge(o.prioridade)">{{ prioridadeLabel(o.prioridade) }}</span>
@@ -488,21 +491,33 @@
                     <span>⚙ {{ o.equipamento_nome }}</span>
                     <span v-if="o.equipamento_setor" class="os-row-sector">· 📍 {{ o.equipamento_setor }}</span>
                   </div>
-                  <div v-if="orderProblemPreview(o)" class="os-row-problem" :class="'is-' + orderProblemPreview(o).tone">
-                    <span class="os-row-problem-dot" aria-hidden="true"></span>
-                    <span>{{ orderProblemPreview(o).text }}</span>
-                  </div>
                 </td>
-                <td>
+                <td class="os-col-cause">
+                  <template v-for="cause in [orderCauseSummary(o)]" :key="'cause-' + o.id">
+                    <button v-if="cause" type="button" class="os-cause-trigger" @click="openOrderDetails(o)" :title="'Abrir detalhes da O.S. #' + o.id">
+                      <div class="os-cause-top">
+                        <span class="os-cause-badge" :class="'is-' + cause.key">{{ cause.icon }} {{ cause.badgeLabel }}</span>
+                        <span v-if="cause.peakLevel" class="badge os-cause-level" :class="nivelBadge(cause.peakLevel)">{{ cause.occurrences > 1 ? 'Pico: ' : '' }}{{ alertLevelLabel(cause.peakLevel) }}</span>
+                        <span v-if="cause.occurrences > 1" class="os-cause-recurrence" :title="cause.occurrences + ' ocorrências registradas nesta O.S.'">{{ cause.occurrences }}×</span>
+                      </div>
+                      <strong class="os-cause-headline">{{ cause.headline }}</strong>
+                      <p v-if="cause.detail" class="os-cause-detail" :title="cause.fullDetail">{{ cause.detail }}</p>
+                      <div v-if="cause.meter" class="os-cause-meter" :class="'is-' + cause.meter.tone" :aria-label="'Percentual do limite: ' + cause.meter.pct + '%'">
+                        <span class="os-cause-meter-fill" :style="{ width: cause.meter.width + '%' }"></span>
+                      </div>
+                    </button>
+                  </template>
+                </td>
+                <td class="os-col-attendance">
                   <span class="order-status" :class="'is-' + o.status">{{ orderStatusLabel(o.status) }}</span>
                   <small :class="{'os-unassigned-note': !o.responsavel && ['pendente','andamento'].includes(o.status)}">{{ o.responsavel_nome || 'Sem responsável' }}</small>
+                  <div class="order-list-dates">
+                    <strong class="os-age-main" :title="fmtTimestamp(o.data_abertura)">Aberta {{ fmtRelativeAge(o.data_abertura) }}</strong>
+                    <time :datetime="o.data_abertura" :title="fmtTimestamp(o.data_abertura)">{{ fmtShortDate(o.data_abertura) }}</time>
+                    <details v-if="orderLastEscalation(o)" class="order-list-escalations"><summary class="order-escalation">Elevação: {{ alertLevelLabel(orderLastEscalation(o).nivel_anterior) }} → {{ alertLevelLabel(orderLastEscalation(o).nivel) }}</summary><ol><li v-for="(event,index) in orderEscalations(o)" :key="index">Alerta #{{ event.alerta_id }} · {{ alertLevelLabel(event.nivel_anterior) }} → {{ alertLevelLabel(event.nivel) }}<time :datetime="event.ocorrido_em">{{ fmtTimestamp(event.ocorrido_em) }}</time></li></ol></details>
+                  </div>
                 </td>
-                <td class="order-list-dates">
-                  <strong class="os-age-main" :title="fmtTimestamp(o.data_abertura)">{{ fmtRelativeAge(o.data_abertura) }}</strong>
-                  <time :datetime="o.data_abertura" :title="fmtTimestamp(o.data_abertura)">{{ fmtShortDate(o.data_abertura) }}</time>
-                  <details v-if="orderLastEscalation(o)" class="order-list-escalations"><summary class="order-escalation">Elevação: {{ alertLevelLabel(orderLastEscalation(o).nivel_anterior) }} → {{ alertLevelLabel(orderLastEscalation(o).nivel) }}</summary><ol><li v-for="(event,index) in orderEscalations(o)" :key="index">Alerta #{{ event.alerta_id }} · {{ alertLevelLabel(event.nivel_anterior) }} → {{ alertLevelLabel(event.nivel) }}<time :datetime="event.ocorrido_em">{{ fmtTimestamp(event.ocorrido_em) }}</time></li></ol></details>
-                </td>
-                <td><div class="abc-row-actions"><button class="btn btn-ghost btn-sm" @click="openOrderDetails(o)" :aria-label="'Ver O.S. #' + o.id">Ver O.S.</button><button class="btn btn-ghost btn-sm" @click="openEquipamentoDetails(o.equipamento)" :aria-label="'Ver equipamento da O.S. #' + o.id">Equipamento ↗</button></div></td>
+                <td class="os-col-actions"><div class="abc-row-actions"><button class="btn btn-ghost btn-sm" @click="openOrderDetails(o)" :aria-label="'Ver O.S. #' + o.id">Ver O.S.</button><button class="btn btn-ghost btn-sm" @click="openEquipamentoDetails(o.equipamento)" :aria-label="'Ver equipamento da O.S. #' + o.id">Equipamento ↗</button></div></td>
               </tr>
             </tbody></table></div>
             <div class="abc-orders-mobile">
@@ -516,10 +531,21 @@
                 </header>
                 <h2><button class="abc-text-button" @click="openOrderDetails(o)">#{{ o.id }} — {{ o.titulo }}</button></h2>
                 <p class="os-row-asset">⚙ {{ o.equipamento_nome }}<span v-if="o.equipamento_setor"> · 📍 {{ o.equipamento_setor }}</span></p>
-                <div v-if="orderProblemPreview(o)" class="os-row-problem" :class="'is-' + orderProblemPreview(o).tone">
-                  <span class="os-row-problem-dot" aria-hidden="true"></span>
-                  <span>{{ orderProblemPreview(o).text }}</span>
-                </div>
+                <template v-for="cause in [orderCauseSummary(o)]" :key="'m-cause-' + o.id">
+                  <div v-if="cause" class="os-card-cause" @click="openOrderDetails(o)">
+                    <span class="os-section-kicker">CAUSA DA ABERTURA</span>
+                    <div class="os-cause-top">
+                      <span class="os-cause-badge" :class="'is-' + cause.key">{{ cause.icon }} {{ cause.badgeLabel }}</span>
+                      <span v-if="cause.peakLevel" class="badge os-cause-level" :class="nivelBadge(cause.peakLevel)">{{ cause.occurrences > 1 ? 'Pico: ' : '' }}{{ alertLevelLabel(cause.peakLevel) }}</span>
+                      <span v-if="cause.occurrences > 1" class="os-cause-recurrence">{{ cause.occurrences }}×</span>
+                    </div>
+                    <strong class="os-cause-headline">{{ cause.headline }}</strong>
+                    <p v-if="cause.detail" class="os-cause-detail">{{ cause.detail }}</p>
+                    <div v-if="cause.meter" class="os-cause-meter" :class="'is-' + cause.meter.tone">
+                      <span class="os-cause-meter-fill" :style="{ width: cause.meter.width + '%' }"></span>
+                    </div>
+                  </div>
+                </template>
                 <p>{{ o.responsavel_nome || 'Sem responsável' }}<small>Aberta {{ fmtRelativeAge(o.data_abertura) }} · {{ fmtTimestamp(o.data_abertura) }}</small></p>
                 <details v-if="orderLastEscalation(o)" class="order-list-escalations"><summary class="order-escalation">Última elevação: {{ alertLevelLabel(orderLastEscalation(o).nivel_anterior) }} → {{ alertLevelLabel(orderLastEscalation(o).nivel) }}<time :datetime="orderLastEscalation(o).ocorrido_em">{{ fmtTimestamp(orderLastEscalation(o).ocorrido_em) }}</time></summary><ol><li v-for="(event,index) in orderEscalations(o)" :key="index">Alerta #{{ event.alerta_id }} · {{ alertLevelLabel(event.nivel_anterior) }} → {{ alertLevelLabel(event.nivel) }}<time :datetime="event.ocorrido_em">{{ fmtTimestamp(event.ocorrido_em) }}</time></li></ol></details>
                 <p v-if="o.risco_seguranca" class="abc-risk">⚠ Risco de segurança</p>
@@ -1010,102 +1036,120 @@
             </div>
           </section>
 
-          <!-- 2. O QUE ESTÁ COM PROBLEMA (Card unificado e estruturado) -->
+          <!-- 2. CAUSA DA ABERTURA DA O.S. (Card unificado e estruturado) -->
           <template v-for="diag in [orderDiagnosis(orderDetail.order)]" :key="'diag-' + orderDetail.id">
             <section v-if="diag" class="os-problem-card" :class="'is-' + (diag.origem === 'preditiva' ? 'preditiva' : diag.origem === 'limite' ? 'limite' : 'manual')" aria-labelledby="os-problem-heading">
-              <header class="os-problem-head">
-                <div>
-                  <span id="os-problem-heading" class="os-section-kicker">O QUE ESTÁ COM PROBLEMA</span>
-                  <span class="os-origin-tag">{{ diag.origem_label }}</span>
-                </div>
-                <div class="os-problem-head-badges">
-                  <span v-if="diag.nivel_maximo" class="badge" :class="nivelBadge(diag.nivel_maximo)">Nível {{ alertLevelLabel(diag.nivel_maximo) }}</span>
-                  <span v-if="diag.normalizado_em" class="os-normalized-tag" title="A normalização da leitura não conclui a manutenção.">✓ Leitura normalizou</span>
-                </div>
-              </header>
-
-              <!-- Cenário com Telemetria / Sensor (Preditiva ou Limite) -->
-              <template v-if="diag.origem === 'preditiva' || diag.origem === 'limite'">
-                <div class="os-sensor-spotlight">
-                  <div class="os-sensor-name">
-                    <strong>{{ diag.sensor_nome || 'Sensor monitorado' }}</strong>
-                    <small v-if="diag.sensor_tipo">{{ diag.sensor_tipo }}</small>
+              <template v-for="cause in [orderCauseSummary(orderDetail.order)]" :key="'d-cause-' + orderDetail.id">
+                <header class="os-problem-head">
+                  <div>
+                    <span id="os-problem-heading" class="os-section-kicker">CAUSA DA ABERTURA DA O.S.</span>
+                    <span class="os-origin-tag">{{ cause?.icon }} {{ diag.modo_abertura_label || cause?.modeLabel }} · {{ diag.origem_label }}</span>
                   </div>
+                  <div class="os-problem-head-badges">
+                    <span v-if="diag.nivel_maximo" class="badge" :class="nivelBadge(diag.nivel_maximo)">{{ diag.total_ocorrencias > 1 ? 'Pico: ' : 'Nível ' }}{{ alertLevelLabel(diag.nivel_maximo) }}</span>
+                    <span v-if="diag.total_ocorrencias > 1" class="os-cause-recurrence">{{ diag.total_ocorrencias }} ocorrências</span>
+                    <span v-if="diag.alerta_ativo" class="os-active-alert-tag" title="Alerta segue ativo nas leituras recentes.">● Alerta ativo</span>
+                    <span v-else-if="diag.normalizado_em" class="os-normalized-tag" title="A normalização da leitura não conclui a manutenção.">✓ Última leitura normalizou</span>
+                  </div>
+                </header>
 
-                  <template v-for="meter in [orderMeter(diag)]" :key="'meter-' + orderDetail.id">
-                    <div v-if="meter" class="os-sensor-meter" :class="'is-' + meter.tone">
-                      <div class="os-meter-numbers">
-                        <div class="os-meter-reading">
-                          <span class="os-meter-val">{{ formatNumber(diag.valor_observado) }}</span>
-                          <span class="os-meter-unit">{{ diag.unidade_medida }}</span>
+                <div v-if="diag.causa_curta || cause?.headline" class="os-detail-cause-banner">
+                  <strong>{{ diag.causa_curta || cause?.headline }}</strong>
+                </div>
+
+                <!-- Cenário com Telemetria / Sensor (Preditiva ou Limite) -->
+                <template v-if="diag.origem === 'preditiva' || diag.origem === 'limite'">
+                  <div class="os-sensor-spotlight">
+                    <div class="os-sensor-name">
+                      <strong>{{ diag.sensor_nome || 'Sensor monitorado' }}</strong>
+                      <small v-if="diag.sensor_tipo">{{ diag.sensor_tipo }}</small>
+                    </div>
+
+                    <template v-for="meter in [orderMeter(diag)]" :key="'meter-' + orderDetail.id">
+                      <div v-if="meter" class="os-sensor-meter" :class="'is-' + meter.tone">
+                        <div class="os-meter-numbers">
+                          <div class="os-meter-reading">
+                            <span class="os-meter-val">{{ formatNumber(diag.valor_observado) }}</span>
+                            <span class="os-meter-unit">{{ diag.unidade_medida }}</span>
+                          </div>
+                          <div class="os-meter-limit">
+                            <span>Limite: <strong>{{ formatNumber(diag.limite_operacional) }} {{ diag.unidade_medida }}</strong></span>
+                            <span class="os-meter-pct">{{ formatNumber(meter.pct) }}%</span>
+                          </div>
                         </div>
-                        <div class="os-meter-limit">
-                          <span>Limite: <strong>{{ formatNumber(diag.limite_operacional) }} {{ diag.unidade_medida }}</strong></span>
-                          <span class="os-meter-pct">{{ formatNumber(meter.pct) }}%</span>
+                        <div class="os-meter-track" role="progressbar" :aria-valuenow="Math.round(meter.pct)" aria-valuemin="0" aria-valuemax="100" :aria-label="'Percentual do limite operacional: ' + meter.pct + '%'">
+                          <div class="os-meter-fill" :style="{ width: meter.width + '%' }"></div>
+                        </div>
+                        <div v-if="diag.limites_pct" class="os-meter-thresholds">
+                          Faixas do sensor: Baixo ≥ {{ formatNumber(diag.limites_pct.baixo) }}% · Médio ≥ {{ formatNumber(diag.limites_pct.medio) }}% · Crítico ≥ {{ formatNumber(diag.limites_pct.critico) }}%
                         </div>
                       </div>
-                      <div class="os-meter-track" role="progressbar" :aria-valuenow="Math.round(meter.pct)" aria-valuemin="0" aria-valuemax="100" :aria-label="'Percentual do limite operacional: ' + meter.pct + '%'">
-                        <div class="os-meter-fill" :style="{ width: meter.width + '%' }"></div>
-                      </div>
-                    </div>
-                  </template>
-                </div>
-
-                <dl class="os-diag-metrics">
-                  <template v-if="diag.origem === 'preditiva'">
-                    <div>
-                      <dt>Ritmo observado</dt>
-                      <dd>{{ diag.ritmo_por_hora != null ? (diag.ritmo_por_hora > 0 ? '+' : '') + formatNumber(diag.ritmo_por_hora) + ' ' + diag.unidade_medida + '/h' : '—' }}</dd>
-                    </div>
-                    <div>
-                      <dt>Alcance estimado do limite</dt>
-                      <dd>{{ diag.previsao_limite_em ? fmtTimestamp(diag.previsao_limite_em) : '—' }}</dd>
-                    </div>
-                    <div>
-                      <dt>Margem estimada na abertura</dt>
-                      <dd>{{ diag.previsao_horas != null ? trendMinutes(diag.previsao_horas * 60) : '—' }}</dd>
-                    </div>
-                  </template>
-                  <template v-else>
-                    <div>
-                      <dt>Nível inicial → Máximo</dt>
-                      <dd>{{ alertLevelLabel(diag.nivel_inicial) }} → {{ alertLevelLabel(diag.nivel_maximo) }}</dd>
-                    </div>
-                    <div>
-                      <dt>Leitura / Limite</dt>
-                      <dd>{{ diag.valor_observado != null ? formatNumber(diag.valor_observado) + ' / ' + formatNumber(diag.limite_operacional) + ' ' + diag.unidade_medida : '—' }}</dd>
-                    </div>
-                    <div>
-                      <dt>Situação da leitura</dt>
-                      <dd>{{ diag.normalizado_em ? 'Normalizada em ' + fmtShortDate(diag.normalizado_em) : 'Sem normalização registrada' }}</dd>
-                    </div>
-                  </template>
-                </dl>
-
-                <p v-if="diag.resumo" class="os-problem-summary">{{ diag.resumo }}</p>
-
-                <!-- Evidência matemática completa e gráfico preservados sob demanda -->
-                <details v-if="orderDetail.order.tipo_os === 'preditiva' && orderDetail.order.evidencia_preditiva?.registrado_em" class="os-inline-disclosure">
-                  <summary>Ver gráfico e critérios matemáticos da abertura</summary>
-                  <div class="trends-details-body" v-for="e in [orderDetail.order.evidencia_preditiva]" :key="'ev-' + orderDetail.id">
-                    <p>Registro fixo em {{ fmtTimestamp(e.registrado_em) }}. Novas leituras não modificam esta evidência.</p>
-                    <dl class="trends-analysis-facts">
-                      <div><dt>Período observado</dt><dd>{{ fmtTimestamp(e.leituras[0]?.timestamp) }} a {{ fmtTimestamp(e.leituras[e.leituras.length-1]?.timestamp) }}</dd></div>
-                      <div><dt>Leituras no ajuste / originais</dt><dd>{{ e.analise.readings_count }} / {{ e.analise.source_readings_count }}</dd></div>
-                      <div><dt>Ajuste R² / persistência</dt><dd>{{ Math.round(e.analise.r_squared * 100) }}% / {{ Math.round(e.analise.persistence_ratio * 100) }}%</dd></div>
-                      <div><dt>Histórico mínimo / antecedência</dt><dd>{{ trendMinutes(e.analise.config_used.duracao_minima_minutos) }} / {{ trendMinutes(e.analise.config_used.antecedencia_os_minutos) }}</dd></div>
-                    </dl>
-                    <ul class="trends-check-list"><li v-for="check in e.analise.checks" :key="check.label">{{ check.passed ? '✓' : '○' }} {{ check.label }}</li></ul>
-                    <measurement-sample :readings="e.leituras" :sensor="{nome:e.sensor_nome,unidade_medida:e.unidade_medida,limite_alerta:e.limite_operacional}" :analysis="e.analise" :clean="true" :horizon-minutes="e.analise.config_used.antecedencia_os_minutos"></measurement-sample>
-                    <p>Método: {{ e.analise.method_version }}.</p>
-                    <button class="btn btn-ghost btn-sm" @click="showTrends(orderDetail.order.equipamento,orderDetail.order.sensor_origem); closeOrderDetails()">Ver análise atual do sensor ↗</button>
+                    </template>
                   </div>
-                </details>
-              </template>
 
-              <!-- Cenário Manual / Preventiva (sem sensor disparador) -->
-              <template v-else>
-                <p class="os-problem-manual-text">{{ diag.texto_limpo || diag.resumo || 'Nenhuma descrição informada.' }}</p>
+                  <dl class="os-diag-metrics">
+                    <template v-if="diag.origem === 'preditiva'">
+                      <div>
+                        <dt>Ritmo observado</dt>
+                        <dd>{{ diag.ritmo_por_hora != null ? (diag.ritmo_por_hora > 0 ? '+' : '') + formatNumber(diag.ritmo_por_hora) + ' ' + diag.unidade_medida + '/h' : '—' }}</dd>
+                      </div>
+                      <div>
+                        <dt>Alcance estimado do limite</dt>
+                        <dd>{{ diag.previsao_limite_em ? fmtTimestamp(diag.previsao_limite_em) : '—' }}</dd>
+                      </div>
+                      <div>
+                        <dt>Margem estimada na abertura</dt>
+                        <dd>{{ diag.previsao_horas != null ? trendMinutes(diag.previsao_horas * 60) : '—' }}</dd>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div>
+                        <dt>Disparo na abertura</dt>
+                        <dd>{{ diag.valor_observado != null ? formatNumber(diag.valor_observado) + ' / ' + formatNumber(diag.limite_operacional) + ' ' + diag.unidade_medida + ' (' + formatNumber(diag.percentual_limite) + '% · ' + alertLevelLabel(diag.nivel_inicial) + ')' : alertLevelLabel(diag.nivel_inicial) }}</dd>
+                      </div>
+                      <div>
+                        <dt>Evolução na O.S.</dt>
+                        <dd>{{ diag.total_ocorrencias > 1 ? 'Pico ' + alertLevelLabel(diag.nivel_maximo) + ' · ' + diag.total_ocorrencias + ' ocorrências' : alertLevelLabel(diag.nivel_inicial) + ' → ' + alertLevelLabel(diag.nivel_maximo) }}</dd>
+                      </div>
+                      <div>
+                        <dt>Situação da leitura</dt>
+                        <dd>{{ diag.alerta_ativo ? 'Em alerta ativo' : diag.normalizado_em ? 'Normalizada em ' + fmtShortDate(diag.normalizado_em) : 'Sem normalização registrada' }}</dd>
+                      </div>
+                    </template>
+                  </dl>
+
+                  <p v-if="diag.motivo_abertura || diag.resumo" class="os-problem-summary">{{ diag.motivo_abertura || diag.resumo }}</p>
+
+                  <div v-if="orderDetail.order.alerta_origem" class="os-cause-actions">
+                    <button class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:orderDetail.order.alerta_origem})">Ver alerta de origem #{{ orderDetail.order.alerta_origem }} ↗</button>
+                  </div>
+
+                  <!-- Evidência matemática completa e gráfico preservados sob demanda -->
+                  <details v-if="orderDetail.order.tipo_os === 'preditiva' && orderDetail.order.evidencia_preditiva?.registrado_em" class="os-inline-disclosure">
+                    <summary>Ver gráfico e critérios matemáticos da abertura</summary>
+                    <div class="trends-details-body" v-for="e in [orderDetail.order.evidencia_preditiva]" :key="'ev-' + orderDetail.id">
+                      <p>Registro fixo em {{ fmtTimestamp(e.registrado_em) }}. Novas leituras não modificam esta evidência.</p>
+                      <dl class="trends-analysis-facts">
+                        <div><dt>Período observado</dt><dd>{{ fmtTimestamp(e.leituras[0]?.timestamp) }} a {{ fmtTimestamp(e.leituras[e.leituras.length-1]?.timestamp) }}</dd></div>
+                        <div><dt>Leituras no ajuste / originais</dt><dd>{{ e.analise.readings_count }} / {{ e.analise.source_readings_count }}</dd></div>
+                        <div><dt>Ajuste R² / persistência</dt><dd>{{ Math.round(e.analise.r_squared * 100) }}% / {{ Math.round(e.analise.persistence_ratio * 100) }}%</dd></div>
+                        <div><dt>Histórico mínimo / antecedência</dt><dd>{{ trendMinutes(e.analise.config_used.duracao_minima_minutos) }} / {{ trendMinutes(e.analise.config_used.antecedencia_os_minutos) }}</dd></div>
+                      </dl>
+                      <ul class="trends-check-list"><li v-for="check in e.analise.checks" :key="check.label">{{ check.passed ? '✓' : '○' }} {{ check.label }}</li></ul>
+                      <measurement-sample :readings="e.leituras" :sensor="{nome:e.sensor_nome,unidade_medida:e.unidade_medida,limite_alerta:e.limite_operacional}" :analysis="e.analise" :clean="true" :horizon-minutes="e.analise.config_used.antecedencia_os_minutos"></measurement-sample>
+                      <p>Método: {{ e.analise.method_version }}.</p>
+                      <button class="btn btn-ghost btn-sm" @click="showTrends(orderDetail.order.equipamento,orderDetail.order.sensor_origem); closeOrderDetails()">Ver análise atual do sensor ↗</button>
+                    </div>
+                  </details>
+                </template>
+
+                <!-- Cenário Manual / Preventiva (sem sensor disparador) -->
+                <template v-else>
+                  <p class="os-problem-manual-text">{{ diag.motivo_abertura || diag.texto_limpo || diag.resumo || 'Nenhuma descrição informada.' }}</p>
+                  <div v-if="orderDetail.order.alerta_origem" class="os-cause-actions">
+                    <button class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:orderDetail.order.alerta_origem})">Ver alerta de origem #{{ orderDetail.order.alerta_origem }} ↗</button>
+                  </div>
+                </template>
               </template>
             </section>
           </template>
