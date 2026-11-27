@@ -31,6 +31,11 @@ class GeminiResponseSerializer(serializers.Serializer):
     model_used = serializers.CharField(required=False, allow_null=True)
 
 
+class OrderAnalysisResponseSerializer(GeminiResponseSerializer):
+    analysis = serializers.DictField(required=False, allow_null=True)
+    schema_version = serializers.CharField(required=False, allow_null=True)
+
+
 class PromptConfigSerializer(serializers.ModelSerializer):
     is_customized = serializers.BooleanField(read_only=True)
     effective_text = serializers.CharField(read_only=True)

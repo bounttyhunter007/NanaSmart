@@ -159,6 +159,39 @@ class OrderAnalysisTests(AnalysisFixtures):
         self.assertEqual(self.client.post(self.url).status_code, 401)
         self.generate.assert_not_called()
 
+    def test_structured_json_response_is_parsed_normalized_and_returned(self):
+        structured_payload = {
+            'resumo_executivo': 'Vazamento no acoplamento requer inspeção do selo mecânico.',
+            'nivel_urgencia_sugerido': 'alta',
+            'fatos_observados': ['OS aberta com descrição de vazamento no acoplamento.'],
+            'hipoteses_causa': [
+                {
+                    'hipotese': 'Desgaste prematuro do selo mecânico',
+                    'probabilidade': 'alta',
+                    'justificativa': 'Houve troca recente de vedação há 2 dias.',
+                },
+            ],
+            'pontos_atencao': ['Verificar bloqueio da bomba antes de inspecionar o acoplamento.'],
+            'plano_acao': [
+                {'ordem': 2, 'acao': 'Inspecionar alinhamento do eixo.', 'tipo': 'inspecao'},
+                {'ordem': 1, 'acao': 'Executar bloqueio LOTO da bomba.', 'tipo': 'seguranca'},
+            ],
+            'lacunas_informacao': ['Sem medição recente de vibração.'],
+            'observacoes_empresa': ['Seguir checklist interno de selo mecânico.'],
+        }
+        self.generate.return_value = (json.dumps(structured_payload, ensure_ascii=False), 'gemini-2.5-flash')
+        response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['schema_version'], '1.0')
+        self.assertEqual(response.data['model_used'], 'gemini-2.5-flash')
+        analysis = response.data['analysis']
+        self.assertEqual(analysis['nivel_urgencia_sugerido'], 'alta')
+        self.assertEqual([step['tipo'] for step in analysis['plano_acao']], ['seguranca', 'inspecao'])
+        self.assertEqual([step['ordem'] for step in analysis['plano_acao']], [1, 2])
+        self.assertIn('Vazamento no acoplamento', response.data['response'])
+        self.assertEqual(self.generate.call_args.kwargs['response_mime_type'], 'application/json')
+        self.assertIn('properties', self.generate.call_args.kwargs['response_schema'])
+
 
 class CompanyPromptTests(AnalysisFixtures):
     def setUp(self):

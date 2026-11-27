@@ -21,14 +21,21 @@ def generate_content(
     history=None,
     model_candidates=None,
     temperature=0.4,
+    response_mime_type=None,
+    response_schema=None,
 ):
-    return get_ai_adapter().generate_content(
-        system_instruction=system_instruction,
-        user_prompt=user_prompt,
-        history=history,
-        model_candidates=model_candidates,
-        temperature=temperature,
-    )
+    kwargs = {
+        "system_instruction": system_instruction,
+        "user_prompt": user_prompt,
+        "history": history,
+        "model_candidates": model_candidates,
+        "temperature": temperature,
+    }
+    if response_mime_type is not None:
+        kwargs["response_mime_type"] = response_mime_type
+    if response_schema is not None:
+        kwargs["response_schema"] = response_schema
+    return get_ai_adapter().generate_content(**kwargs)
 
 
 def get_media_quebras_equipamentos(name):

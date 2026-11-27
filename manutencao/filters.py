@@ -11,10 +11,11 @@ class OrdemServicoFilter(df_filters.FilterSet):
     setor = df_filters.CharFilter(field_name='equipamento__localizacao__setor')
     sensor_origem = df_filters.NumberFilter(method='filter_sensor')
     historico_preditivo = df_filters.BooleanFilter(method='filter_predictive_history')
+    risco_seguranca = df_filters.BooleanFilter(field_name='risco_seguranca')
 
     class Meta:
         model = OrdemServico
-        fields = ['status', 'prioridade', 'equipamento', 'equipamento__empresa', 'responsavel', 'tipo_os', 'abertas', 'responsavel_escopo', 'setor', 'empresa', 'sensor_origem', 'historico_preditivo']
+        fields = ['status', 'prioridade', 'equipamento', 'equipamento__empresa', 'responsavel', 'tipo_os', 'abertas', 'responsavel_escopo', 'setor', 'empresa', 'sensor_origem', 'historico_preditivo', 'risco_seguranca']
 
     def filter_sensor(self, qs, name, value):
         return qs.filter(Q(sensor_origem_id=value) | Q(sensor_origem__isnull=True, alerta_origem__sensor_id=value))

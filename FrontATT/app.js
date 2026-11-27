@@ -109,7 +109,7 @@ createApp({
     const filters = reactive({
       equipamentos: { search: '', status: '', empresa: '', setor: '' },
       alertas: { search: '', nivel: '', origem: '', equipamento: '', sensor: '', from: '', to: '', status: '', setor: '' },
-      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '' },
+      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
       historico: { search: '', data_de: '', data_ate: '', custo_min: '', custo_max: '' },
       empresas: { search: '' },
       usuarios: { search: '' },
@@ -387,7 +387,7 @@ createApp({
     function togglePerformance(event) { performanceOpen.value = event.target.open; if (performanceOpen.value) fetchDashboard({ silent: true }); }
     function openDashboardOrders(scope = '') {
       Object.assign(filters.ordens, { search: '', status: ['pendente', 'andamento'].includes(scope) ? scope : 'abertas', prioridade: '', tipo_os: '', abertas: true,
-        responsavel_escopo: scope === 'livres' ? 'livres' : isTecnico.value ? 'minhas' : '', equipamento: dashEquipamento.value, setor: dashSetor.value });
+        responsavel_escopo: scope === 'livres' ? 'livres' : isTecnico.value ? 'minhas' : '', equipamento: dashEquipamento.value, setor: dashSetor.value, risco_seguranca: '' });
       return navigate('ordens');
     }
     async function openDashboardOrder(order) {
@@ -1053,13 +1053,16 @@ createApp({
       view.value = 'alertas'; return enterAlertHistory();
     }
 
-    const orderState = reactive({ busy: false, error: '', count: 0, total: 0, triage: 0 });
+    const orderState = reactive({
+      busy: false, error: '', count: 0, total: 0, triage: 0,
+      summary: { abertas: 0, sem_responsavel: 0, minhas: 0, risco_seguranca: 0, preditivas: 0, a_definir: 0 },
+    });
     const orderDetail = reactive({ open: false, id: null, order: null, busy: false, error: '' });
-    const orderAnalysis = reactive({ busy: false, error: '', text: '' });
+    const orderAnalysis = reactive({ busy: false, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
     let orderAnalysisRequest = 0;
     function resetOrderAnalysis() {
       ++orderAnalysisRequest;
-      Object.assign(orderAnalysis, { busy: false, error: '', text: '' });
+      Object.assign(orderAnalysis, { busy: false, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
     }
     async function analyzeOrder() {
       if (!orderDetail.open || !orderDetail.order || orderDetail.busy || orderAnalysis.busy) return;
@@ -1068,22 +1071,169 @@ createApp({
       const id = orderDetail.id, company = globalEmpresa.value, actor = me.value?.id;
       const current = () => request === orderAnalysisRequest && detailRequest === orderDetailRequest
         && orderDetail.open && orderDetail.id === id && company === globalEmpresa.value && actor === me.value?.id;
-      Object.assign(orderAnalysis, { busy: true, error: '', text: '' });
+      Object.assign(orderAnalysis, { busy: true, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
       try {
         const data = await api(`/api/ordens-servico/${id}/analise-ia/`, { method: 'POST' });
         if (!current()) return;
-        if (typeof data?.response !== 'string' || !data.response.trim()) throw new Error('Resposta vazia');
-        orderAnalysis.text = data.response.trim();
+        const structured = data?.analysis && typeof data.analysis === 'object' && data.analysis.resumo_executivo ? data.analysis : null;
+        const text = typeof data?.response === 'string' && data.response.trim()
+          ? data.response.trim()
+          : (structured?.resumo_executivo || '');
+        if (!text && !structured) throw new Error('Resposta vazia');
+        orderAnalysis.data = structured;
+        orderAnalysis.text = text;
+        orderAnalysis.modelUsed = data?.model_used || '';
       } catch (error) {
         if (current()) orderAnalysis.error = error.fieldErrors?.detail || 'Não foi possível gerar a análise. Tente novamente.';
       } finally { if (current()) orderAnalysis.busy = false; }
     }
-    const orderExtraFilters = computed(() => [filters.ordens.tipo_os, filters.ordens.responsavel_escopo].filter(Boolean).length);
+    function toggleAnalysisStep(stepOrder) {
+      orderAnalysis.checkedSteps[stepOrder] = !orderAnalysis.checkedSteps[stepOrder];
+    }
+    async function copyOrderAnalysis() {
+      if (!orderAnalysis.text) return;
+      try {
+        await navigator.clipboard?.writeText(orderAnalysis.text);
+        toast('Análise copiada para a área de transferência.', 'success');
+      } catch {
+        toast('Não foi possível copiar automaticamente.', 'error');
+      }
+    }
+    const orderExtraFilters = computed(() => [filters.ordens.tipo_os, filters.ordens.responsavel_escopo, filters.ordens.risco_seguranca].filter(Boolean).length);
     let orderDetailRequest = 0;
     let orderDetailTrigger = null;
     const orderStatusLabel = status => ({ pendente: 'Pendente', andamento: 'Em andamento', concluida: 'Concluída', cancelada: 'Cancelada' }[status] || '—');
     const orderTypeLabel = type => ({ preventiva: 'Preventiva', corretiva: 'Corretiva', preditiva: 'Preditiva' }[type] || '—');
     const alertLevelLabel = level => ({ baixo: 'Baixo', medio: 'Médio', critico: 'Crítico' }[level] || 'Não registrado');
+    const urgencyLabel = level => ({ imediata: 'Atenção imediata', alta: 'Urgência alta', moderada: 'Urgência moderada', monitoramento: 'Monitoramento' }[level] || 'Avaliação operacional');
+    const urgencyBadge = level => ({ imediata: 'badge-red', alta: 'badge-yellow', moderada: 'badge-blue', monitoramento: 'badge-green' }[level] || 'badge-gray');
+    const probabilityLabel = prob => ({ alta: 'Alta', media: 'Média', baixa: 'Baixa' }[prob] || 'Média');
+    const probabilityBadge = prob => ({ alta: 'badge-red', media: 'badge-yellow', baixa: 'badge-gray' }[prob] || 'badge-gray');
+    const actionTypeLabel = type => ({ seguranca: 'Segurança', inspecao: 'Inspeção', intervencao: 'Intervenção', monitoramento: 'Monitoramento' }[type] || 'Verificação');
+    const actionTypeBadge = type => ({ seguranca: 'badge-red', inspecao: 'badge-blue', intervencao: 'badge-yellow', monitoramento: 'badge-green' }[type] || 'badge-gray');
+
+    function orderDiagnosis(order) {
+      if (!order) return null;
+      if (order.diagnostico_abertura) return order.diagnostico_abertura;
+      const ev = order.evidencia_preditiva;
+      if (order.tipo_os === 'preditiva' && ev?.registrado_em) {
+        const val = ev.analise?.current_value ?? null;
+        const lim = ev.limite_operacional ?? null;
+        return {
+          origem: 'preditiva', origem_label: 'Tendência preditiva', resumo: ev.resumo || '',
+          sensor_id: ev.sensor_id || order.sensor_origem || null,
+          sensor_nome: ev.sensor_nome || null, sensor_tipo: null,
+          unidade_medida: ev.unidade_medida || '', valor_observado: val, limite_operacional: lim,
+          percentual_limite: val != null && lim > 0 ? Math.round((val / lim) * 1000) / 10 : null,
+          ritmo_por_hora: ev.analise?.slope_per_hour ?? null, direcao: ev.analise?.direction || null,
+          previsao_limite_em: ev.analise?.projected_breach_at || null,
+          previsao_horas: ev.analise?.projected_breach_hours ?? null,
+          nivel_inicial: null, nivel_maximo: null, normalizado_em: null, texto_limpo: null,
+        };
+      }
+      const raw = String(order.descricao || '').split(/\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*/i)[0].trim();
+      return {
+        origem: 'manual',
+        origem_label: order.tipo_os === 'preventiva' ? 'Manutenção preventiva' : order.tipo_os === 'preditiva' ? 'Inspeção preditiva' : 'Solicitação manual',
+        resumo: raw, sensor_id: order.sensor_origem || null, sensor_nome: null, sensor_tipo: null,
+        unidade_medida: '', valor_observado: null, limite_operacional: null, percentual_limite: null,
+        ritmo_por_hora: null, direcao: null, previsao_limite_em: null, previsao_horas: null,
+        nivel_inicial: null, nivel_maximo: null, normalizado_em: null, texto_limpo: raw,
+      };
+    }
+
+    function orderMeter(diag) {
+      if (!diag || diag.valor_observado == null || !diag.limite_operacional || diag.limite_operacional <= 0) return null;
+      const pct = diag.percentual_limite != null ? Number(diag.percentual_limite) : Math.round((diag.valor_observado / diag.limite_operacional) * 1000) / 10;
+      const tone = pct >= 100 ? 'danger' : pct >= 80 ? 'warn' : 'ok';
+      return { pct, width: Math.max(4, Math.min(100, pct)), tone };
+    }
+
+    function orderProblemPreview(order) {
+      const diag = orderDiagnosis(order);
+      if (!diag) return null;
+      if (diag.sensor_nome && diag.valor_observado != null && diag.limite_operacional != null) {
+        const unit = diag.unidade_medida ? ' ' + diag.unidade_medida : '';
+        const base = `${diag.sensor_nome}: ${formatNumber(diag.valor_observado)} / ${formatNumber(diag.limite_operacional)}${unit}`;
+        if (diag.origem === 'preditiva' && diag.previsao_horas != null) {
+          return {
+            sensor: true,
+            tone: diag.percentual_limite >= 100 ? 'danger' : 'warn',
+            text: `${base} · previsão em ${trendMinutes(diag.previsao_horas * 60)}`,
+          };
+        }
+        const pct = diag.percentual_limite != null ? ` (${formatNumber(diag.percentual_limite)}%)` : '';
+        return {
+          sensor: true,
+          tone: diag.nivel_maximo === 'critico' || (diag.percentual_limite ?? 0) >= 100 ? 'danger' : 'warn',
+          text: `${base}${pct}`,
+        };
+      }
+      const clean = (diag.texto_limpo || diag.resumo || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return null;
+      return {
+        sensor: false,
+        tone: 'neutral',
+        text: clean.length > 96 ? clean.slice(0, 96).trimEnd() + '…' : clean,
+      };
+    }
+
+    function fmtRelativeAge(value) {
+      if (!value) return '—';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '—';
+      const diffMs = Date.now() - date.getTime();
+      if (diffMs < 60000) return 'agora';
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 60) return `há ${mins} min`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) {
+        const remMins = mins % 60;
+        return remMins >= 10 && hours < 6 ? `há ${hours}h ${remMins}m` : `há ${hours}h`;
+      }
+      const days = Math.floor(hours / 24);
+      if (days < 30) return `há ${days} ${days === 1 ? 'dia' : 'dias'}`;
+      const months = Math.floor(days / 30);
+      return `há ${months} ${months === 1 ? 'mês' : 'meses'}`;
+    }
+
+    function fmtShortDate(value) {
+      if (!value) return '—';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '—';
+      return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function fmtCurrency(value) {
+      if (value == null || value === '') return '—';
+      const num = Number(value);
+      if (!Number.isFinite(num)) return '—';
+      return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function applyOrderQuickFilter(preset) {
+      Object.assign(filters.ordens, {
+        status: 'abertas', prioridade: '', tipo_os: '', responsavel_escopo: '', risco_seguranca: '',
+      });
+      if (preset === 'minhas') filters.ordens.responsavel_escopo = 'minhas';
+      else if (preset === 'livres') filters.ordens.responsavel_escopo = 'livres';
+      else if (preset === 'a_definir') filters.ordens.prioridade = 'a_definir';
+      else if (preset === 'risco') filters.ordens.risco_seguranca = 'true';
+      else if (preset === 'preditivas') filters.ordens.tipo_os = 'preditiva';
+      return fetchOrdens();
+    }
+
+    function isOrderQuickFilterActive(preset) {
+      const f = filters.ordens;
+      if (f.status !== 'abertas') return false;
+      if (preset === 'abertas') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
+      if (preset === 'minhas') return f.responsavel_escopo === 'minhas' && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
+      if (preset === 'livres') return f.responsavel_escopo === 'livres' && !f.prioridade && !f.tipo_os && !f.risco_seguranca;
+      if (preset === 'a_definir') return f.prioridade === 'a_definir' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca;
+      if (preset === 'risco') return f.risco_seguranca === 'true';
+      if (preset === 'preditivas') return f.tipo_os === 'preditiva' && !f.risco_seguranca;
+      return false;
+    }
     function orderEscalations(order) {
       return (order.historico_alertas || []).flatMap(alert => (alert.historico_niveis || []).map(event => ({ ...event, alerta_id: alert.id })))
         .sort((a, b) => new Date(b.registrado_em || b.ocorrido_em) - new Date(a.registrado_em || a.ocorrido_em));
@@ -1149,7 +1299,7 @@ createApp({
     let orderRequest = 0;
     function orderParams() {
       const p = new URLSearchParams();
-      for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os']) {
+      for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os', 'risco_seguranca']) {
         if (filters.ordens[key]) p.set(key, String(filters.ordens[key]));
       }
       if (filters.ordens.status === 'abertas') p.set('abertas', 'true');
@@ -1169,6 +1319,9 @@ createApp({
         orderState.count = data?.count ?? lists.ordens.length;
         orderState.total = data?.total_escopo ?? orderState.count;
         orderState.triage = data?.a_definir ?? 0;
+        if (data?.resumo_fila) {
+          Object.assign(orderState.summary, data.resumo_fila);
+        }
       } catch (error) {
         if (request === orderRequest) { lists.ordens = []; orderState.count = 0; orderState.triage = 0; orderState.error = 'Não foi possível carregar as OS. Tente novamente.'; }
       } finally { if (request === orderRequest) orderState.busy = false; }
@@ -1176,7 +1329,7 @@ createApp({
     function selectOrderPriority(value) { filters.ordens.prioridade = value; return fetchOrdens(); }
     function clearOrderFilters() {
       Object.assign(filters.ordens, { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true,
-        responsavel_escopo: '', equipamento: '', setor: '' });
+        responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' });
       return fetchOrdens();
     }
 
@@ -1850,15 +2003,36 @@ createApp({
       });
     }
 
-    const osPrompt = reactive({ busy: false, saving: false, loaded: false, error: '', edit_text: '', original_text: '', is_customized: false });
+    const osPrompt = reactive({ busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
     const promptCompanyId = computed(() => isAdmin.value ? globalEmpresa.value : me.value?.empresa);
     let osPromptRequest = 0;
     function clearOsPrompt() {
       ++osPromptRequest;
-      Object.assign(osPrompt, { busy: false, saving: false, loaded: false, error: '', edit_text: '', original_text: '', is_customized: false });
+      Object.assign(osPrompt, { busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
     }
+    const osPromptPresets = [
+      { label: 'Segurança & LOTO', text: '- Sempre destaque procedimentos de bloqueio e etiquetagem (LOTO) e EPIs obrigatórios antes de qualquer inspeção física.' },
+      { label: 'Lubrificação & Vibração', text: '- Para equipamentos rotativos, priorize verificação de lubrificação, temperatura de mancais, alinhamento e folga mecânica.' },
+      { label: 'Elétrica / NR-10', text: '- Em anomalias de corrente ou motores, inclua checagem de reaperto de conexões, isolamento e conformidade com NR-10.' },
+      { label: 'Peças & Estoque', text: '- Quando houver recorrência no histórico, sugira conferir disponibilidade de peças de reposição críticas antes da parada.' },
+    ];
+    function appendOsPromptTip(snippet) {
+      if (!osPrompt.loaded || osPrompt.saving) return;
+      const current = (osPrompt.edit_text || '').trim();
+      if (current.includes(snippet)) return;
+      osPrompt.edit_text = current ? `${current}\n${snippet}` : snippet;
+    }
+    const osPromptDirty = computed(() => osPrompt.loaded && osPrompt.edit_text.trim() !== (osPrompt.is_customized ? osPrompt.saved_text : osPrompt.original_text).trim());
+
     function applyOsPrompt(data) {
-      Object.assign(osPrompt, { loaded: true, edit_text: data.effective_text, original_text: data.original_text, is_customized: data.is_customized });
+      Object.assign(osPrompt, {
+        loaded: true,
+        edit_text: data.effective_text,
+        saved_text: data.effective_text,
+        original_text: data.original_text,
+        is_customized: data.is_customized,
+        updated_at: data.updated_at || null,
+      });
     }
     async function fetchPrompts() {
       clearOsPrompt();
@@ -3107,8 +3281,12 @@ createApp({
       locationSectorPageCount, locationSectorPage, locationSectorRows, selectedLocationGroup,
       locationEquipmentPageCount, locationEquipmentPage, locationEquipmentRows,
       clearLocationFilters, selectLocationSector, changeLocationSectorPage, changeLocationEquipmentPage, applyLocationSearch,
-      orderAnalysis, analyzeOrder, osPrompt, promptCompanyId, saveOsPrompt, loadOtherPrompts,
+      orderAnalysis, analyzeOrder, toggleAnalysisStep, copyOrderAnalysis,
+      osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, saveOsPrompt, loadOtherPrompts,
       orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters,
+      urgencyLabel, urgencyBadge, probabilityLabel, probabilityBadge, actionTypeLabel, actionTypeBadge,
+      orderDiagnosis, orderMeter, orderProblemPreview, fmtRelativeAge, fmtShortDate, fmtCurrency,
+      applyOrderQuickFilter, isOrderQuickFilterActive,
       alertLevelLabel, orderEscalations, orderLastEscalation, fmtTimestamp,
       orderState, orderParams, selectOrderPriority, clearOrderFilters, equipmentGuide, equipmentAssessment, criteriaModal,
       loadEquipmentGuide, acceptEquipmentSuggestion, openCriteria, loadCriteria, saveCriteria, criticidadeLabel, historicPriorityLabel, priorityOrigin,

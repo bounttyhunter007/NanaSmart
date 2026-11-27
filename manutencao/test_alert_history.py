@@ -161,3 +161,20 @@ class OrderAlertHistoryTests(APITestCase):
         self.assertEqual(alerta.historico_niveis, [])
         self.assertEqual(Telemetria.objects.count(), 1)
         self.assertNotIn('[ELEVAÇÃO DO ALERTA', OrdemServico.objects.get().descricao)
+
+    def test_diagnostico_estruturado_setor_e_resumo_fila_na_api(self):
+        from ativos.models import EquipamentoLocalizacao
+        EquipamentoLocalizacao.objects.create(equipamento=self.equipamento, setor='Casa de Bombas')
+        self.leitura(85, 0)
+        ordem = OrdemServico.objects.get()
+        detalhe = self.detalhe(ordem)
+        self.assertEqual(detalhe['equipamento_setor'], 'Casa de Bombas')
+        self.assertEqual(detalhe['sensor_origem_info']['nome'], 'Pressão')
+        diag = detalhe['diagnostico_abertura']
+        self.assertEqual(diag['origem'], 'limite')
+        self.assertEqual(diag['valor_observado'], 85.0)
+        self.assertEqual(diag['limite_operacional'], 100.0)
+        self.assertEqual(diag['percentual_limite'], 85.0)
+        lista = self.client.get(reverse('ordens-servico-list')).data
+        self.assertEqual(lista['resumo_fila']['abertas'], 1)
+        self.assertEqual(lista['resumo_fila']['sem_responsavel'], 1)

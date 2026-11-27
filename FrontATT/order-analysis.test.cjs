@@ -187,3 +187,60 @@ test('salvar o texto padrão remove a personalização em vez de congelar uma c�
   await app.saveOsPrompt();
   assert.equal(JSON.parse(requests.at(-1).options.body).custom_text, '');
 });
+
+test('análise estruturada em JSON popula cards, checklist interativo e limpa ao trocar OS', async () => {
+  const structured = {
+    resumo_executivo: 'Temperatura do mancal em elevação contínua.',
+    nivel_urgencia_sugerido: 'alta',
+    fatos_observados: ['Sensor atingiu 88 °C de 100 °C.'],
+    hipoteses_causa: [{ hipotese: 'Falta de lubrificação', probabilidade: 'alta', justificativa: 'Subida gradual.' }],
+    pontos_atencao: ['Aplicar LOTO antes da inspeção.'],
+    plano_acao: [{ ordem: 1, acao: 'Medir temperatura com termômetro IR', tipo: 'inspecao' }],
+    lacunas_informacao: ['Sem sensor de vibração.'],
+    observacoes_empresa: [],
+  };
+  const { app } = fixture(url => url.endsWith('/analise-ia/')
+    ? { response: 'Resumo textual', analysis: structured, schema_version: '1.0', model_used: 'gemini-2.5-flash' }
+    : { id: 10 });
+  await app.openOrderDetails({ id: 10 });
+  await app.analyzeOrder();
+  assert.equal(app.orderAnalysis.data.nivel_urgencia_sugerido, 'alta');
+  assert.equal(app.orderAnalysis.data.plano_acao.length, 1);
+  assert.equal(app.orderAnalysis.modelUsed, 'gemini-2.5-flash');
+  app.toggleAnalysisStep(1);
+  assert.equal(app.orderAnalysis.checkedSteps[1], true);
+  app.closeOrderDetails();
+  assert.equal(app.orderAnalysis.data, null);
+  assert.equal(Object.keys(app.orderAnalysis.checkedSteps).length, 0);
+});
+
+test('triagem rápida da fila aplica filtros no servidor e preview estruturado resume o sensor', async () => {
+  const { app, requests } = fixture(() => ({
+    count: 1,
+    total_escopo: 1,
+    a_definir: 0,
+    resumo_fila: { abertas: 3, sem_responsavel: 2, minhas: 1, risco_seguranca: 1, preditivas: 1, a_definir: 0 },
+    results: [{
+      id: 42,
+      tipo_os: 'preditiva',
+      diagnostico_abertura: {
+        origem: 'preditiva',
+        sensor_nome: 'Temp. Mancal',
+        unidade_medida: '°C',
+        valor_observado: 88,
+        limite_operacional: 100,
+        percentual_limite: 88,
+        previsao_horas: 0.75,
+      },
+    }],
+  }));
+  await app.applyOrderQuickFilter('risco');
+  const query = new URL(requests.at(-1).url).searchParams;
+  assert.equal(query.get('risco_seguranca'), 'true');
+  assert.equal(query.get('abertas'), 'true');
+  assert.equal(app.orderState.summary.risco_seguranca, 1);
+  const preview = app.orderProblemPreview(app.lists.ordens[0]);
+  assert.equal(preview.sensor, true);
+  assert.match(preview.text, /Temp\. Mancal/);
+  assert.match(preview.text, /45 min/);
+});
