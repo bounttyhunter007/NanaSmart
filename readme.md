@@ -4,10 +4,10 @@ Plataforma web para gestão de ativos e manutenção industrial. O projeto reún
 
 ## Funcionalidades
 
-- Cadastro de empresas, usuários, equipamentos, tipos de equipamento e planos de manutenção.
+- Cadastro de empresas, usuários, equipamentos, tipos de equipamento e critérios ABC.
 - Separação de dados por empresa e permissões por perfil: administrador, gestor, técnico e operador.
-- Telemetria por sensor, alertas por limites configuráveis e análise de tendências.
-- Ordens de serviço preventivas, corretivas e preditivas, com prioridade ABC herdada na abertura e histórico de revisões justificadas.
+- Telemetria por sensor, alertas por limite único configurável e análise de tendências preditivas.
+- Ordens de serviço preditivas (fluxo principal automático) e corretivas (automáticas por limite ou abertas manualmente), com status `Aberta` (sem atribuição), `Pendente` (atribuída a um responsável) e `Concluída` (finalizada), e prioridade ABC herdada na abertura com histórico de revisões justificadas.
 - Painéis com indicadores de manutenção, exportações CSV/Excel/PDF e integração opcional com Google Gemini.
 - Frontend em `FrontATT/`, incluindo dashboard, gestão operacional e chat de IA.
 
@@ -120,7 +120,7 @@ python scripts/seed_db.py --clean-only
 
 Em uma base limpa, o seed cria `admin` com senha `admin` caso esse usuário ainda não exista. Usuários de demonstração recebem a senha `123`. Em bases existentes, não presuma que a senha do superusuário seja `admin`.
 
-Gestores, técnicos e operadores recebem logins derivados do nome (`nome.sobrenome`), com senha `123`, e cadastros com aparência operacional, sem prefixos de demonstração. O resumo imprime os logins reais (com sufixo se houver colisão com conta preservada), os IDs dos equipamentos/sensores, seus cenários e o próximo disparo por horímetro. Com pelo menos três equipamentos por empresa, há exemplos A/B/C, alerta ativo, recuperação, recorrência e O.S. gerada por tendência. Todos os técnicos recebem trabalho pendente e em andamento; todos os equipamentos têm conclusões recentes com custos. Quantidades menores continuam disponíveis, com aviso de cobertura parcial.
+- O resumo após o commit imprime logins reais, IDs, perfis dos sensores e comandos para movimentar apenas o motor escolhido. Gestores, técnicos e operadores usam logins `nome.sobrenome` e senha `123`; consulte o resumo para cada empresa. Colisões com contas preservadas recebem sufixo numérico. `admin` novo usa `admin`; senhas existentes não mudam.
 
 O seed importa histórico sintético com datas anteriores ao momento da execução; os episódios por limite são avaliados em ordem pelos serviços operacionais. Não muda o relógio nem encurta os critérios globais de tendência. O [roteiro de apresentação](DOCS/APRESENTACAO_DADOS.md) explica os quatro perfis, os cenários e a preparação.
 
@@ -138,7 +138,7 @@ python scripts/simulador_realtime.py --equipamento 4 5 --seed 42
 
 `--dry-run` não grava leituras. `--sensor` e `--equipamento` limitam quais sensores serão simulados. Consulte `python scripts/simulador_realtime.py --help` para todas as opções.
 
-`--check` consulta o banco, os filtros e os limites, lista os sensores selecionados e encerra sem simular. Retorna falha se nenhum sensor for elegível ou houver configuração inválida. O início também informa IDs sem correspondência e duração estimada. Execuções finitas sem sensores ou com falhas retornam erro, mesmo que o último ciclo tenha funcionado. O cenário misto não garante uma anomalia em poucos minutos; a escalada padrão tem cinco fases de cerca de cinco minutos cada. Para mostrar a tendência em aproximadamente um minuto, use a demonstração guiada já disponível na interface.
+`--check` consulta o banco, os filtros e os limites, lista os sensores selecionados e encerra sem simular. Retorna falha se nenhum sensor for elegível ou houver configuração inválida. O início também informa IDs sem correspondência e duração estimada. Execuções finitas sem sensores ou com falhas retornam erro, mesmo que o último ciclo tenha funcionado. O cenário misto não garante uma anomalia em poucos minutos; a escalada padrão tem três fases (normal → alerta → recuperação). Para mostrar a tendência em aproximadamente um minuto, use a demonstração guiada já disponível na interface.
 
 O script `scripts/stress_telemetry.py` envia leituras em paralelo para testar a API. Ele precisa do servidor rodando e de um token válido:
 
@@ -192,15 +192,14 @@ Os perfis têm escopos diferentes. Administradores têm acesso global; gestores 
 
 ## Fluxos automáticos
 
-- Leituras de telemetria podem criar ou atualizar alertas de acordo com os limites configurados no sensor.
-- Alertas operacionais podem ser associados a ordens de serviço; alertas gerados pela análise de tendência usam um fluxo preditivo próprio.
+- Leituras de telemetria podem criar ou atualizar alertas quando atingem o limite único configurado no sensor.
+- Alertas operacionais podem ser associados a ordens de serviço corretivas; alertas gerados pela análise de tendência usam o fluxo preditivo principal.
 - A análise de tendências pode recomendar intervenção, gerar alerta e criar ou atualizar a ordem preditiva correspondente.
-- Alterações de horímetro são comparadas com os planos ativos do equipamento para avaliar a necessidade de manutenção.
 - A prioridade ABC de novas ordens copia a criticidade do equipamento na abertura. Alterações posteriores só afetam novas OS; gestor/admin pode ajustar ordens abertas com justificativa e histórico. Critérios são validados por empresa. Consulte [Priorização ABC](DOCS/PRIORIZACAO_ABC.md).
 
-Alertas são um histórico automático de ocorrências, sem cadastro, edição, exclusão ou baixa manual na API/interface. Cada registro preserva as evidências da abertura e permite consultar suas leituras e a O.S. vinculada. Problemas identificados por pessoas entram diretamente em uma O.S. O dashboard mostra novas ocorrências das últimas 24 horas, inclusive já normalizadas.
+Alertas são um histórico automático de ocorrências, sem cadastro, edição, exclusão ou baixa manual na API/interface. Cada registro preserva as evidências da abertura e permite consultar suas leituras e a O.S. vinculada. Problemas identificados por pessoas entram diretamente em uma O.S. corretiva. O dashboard mostra novas ocorrências das últimas 24 horas, inclusive já normalizadas.
 
-Alertas por limite são separados por sensor, preservam o maior nível do episódio e registram a normalização após duas novas leituras normais consecutivas, sem encerrar a O.S. Recorrências podem reutilizar uma ordem ainda aberta do mesmo sensor. Tendências preservam sua janela inicial de análise e maior gravidade. Uma ordem concluída ou cancelada não é recriada durante a mesma ocorrência.
+Alertas por limite são separados por sensor e registram a normalização após duas novas leituras normais consecutivas abaixo do limite, sem encerrar a O.S. Recorrências podem reutilizar uma ordem ainda aberta do mesmo sensor. Tendências preservam sua janela inicial de análise. Uma ordem concluída não é recriada durante a mesma ocorrência.
 
 Funcionamento, filtros, compatibilidade e migração estão em [Histórico de alertas](DOCS/HISTORICO_ALERTAS.md). O [diagnóstico anterior](DOCS/old/FLUXO_ALERTAS_ORDENS_SERVICO.md) permanece como referência histórica.
 
@@ -215,7 +214,7 @@ Use o Swagger para consultar a lista completa, filtros, permissões e formatos. 
 | Autenticação e perfil | `/api/auth/` |
 | Empresas e usuários | `/api/empresas/`, `/api/usuarios/` |
 | Equipamentos, tipos e criticidade | `/api/equipamentos/`, `/api/tipos-equipamento/`, `/api/historico-criticidade/`, `/api/criterios-criticidade/` |
-| Planos e ordens de serviço | `/api/planos-manutencao/`, `/api/ordens-servico/`, `/api/historico/` |
+| Ordens de serviço e histórico | `/api/ordens-servico/`, `/api/historico/` |
 | Sensores, leituras e tendências | `/api/telemetria/` |
 | Alertas e dashboards | `/api/alertas/`, `/api/dashboards/` |
 | Gemini e prompts | `/api/gemini/` |
@@ -227,7 +226,7 @@ Use o Swagger para consultar a lista completa, filtros, permissões e formatos. 
 |---|---|
 | `app/` | Configurações e roteamento do Django |
 | `accounts/`, `authentication/` | Empresas, usuários, autenticação e permissões |
-| `ativos/` | Equipamentos, tipos, criticidade, localização e planos |
+| `ativos/` | Equipamentos, tipos, criticidade e localização |
 | `manutencao/` | Ordens, histórico, prioridades e dashboards |
 | `telemetria/`, `alertas/` | Sensores, leituras, tendências e alertas |
 | `gemini_api/` | Integração com Gemini e configurações de prompts |

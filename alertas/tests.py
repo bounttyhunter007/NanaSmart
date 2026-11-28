@@ -16,8 +16,7 @@ class SensorHistoryTests(APITestCase):
         self.company = Empresa.objects.create(nome='Operação', cnpj='SENSOR-HISTORY', email='qa@example.test')
         self.equipment = Equipamento.objects.create(empresa=self.company, nome='Bomba', numero_serie='SN-HISTORY')
         self.sensor = Sensor.objects.create(equipamento=self.equipment, nome='Pressão', tipo='pressao',
-            unidade_medida='bar', limite_alerta=12, limite_alerta_baixo_pct=60,
-            limite_alerta_medio_pct=85, limite_alerta_critico_pct=98)
+            unidade_medida='bar', limite_alerta=12)
         self.manager = Usuario.objects.create_user(username='history-manager', tipo_usuario='gestor', empresa=self.company)
         self.tech = Usuario.objects.create_user(username='history-tech', tipo_usuario='tecnico', empresa=self.company)
         self.other = Usuario.objects.create_user(username='history-other', tipo_usuario='tecnico', empresa=self.company)
@@ -30,12 +29,12 @@ class SensorHistoryTests(APITestCase):
     def history(self, **kwargs):
         return self.client.get('/api/alertas/', {'sensor':self.sensor.pk, **kwargs})
 
-    def test_severity_is_default_and_recent_order_is_explicit_before_pagination(self):
-        old = self.alert(nivel='critico')
-        newer = self.alert(nivel='baixo')
-        newest = self.alert(nivel='medio')
+    def test_recent_order_is_default_and_explicit_before_pagination(self):
+        old = self.alert()
+        newer = self.alert()
+        newest = self.alert()
         Alerta.objects.filter(pk=old.pk).update(data_alerta=timezone.now()-timedelta(days=3))
-        self.assertEqual([a['id'] for a in self.history().data['results']], [old.pk, newest.pk, newer.pk])
+        self.assertEqual([a['id'] for a in self.history().data['results']], [newest.pk, newer.pk, old.pk])
         first = self.history(ordenacao='recentes', limit=1)
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.data['count'], 3)
@@ -49,17 +48,17 @@ class SensorHistoryTests(APITestCase):
 
     @patch('telemetria.signals.sync_sensor_trend')
     def test_two_normalized_occurrences_keep_one_pending_corrective_without_predictive(self, _trend):
-        for value in (7.3, 10.3, 13.17, 5.6, 5.6, 8, 5.6, 5.642):
+        for value in (7.3, 10.3, 13.17, 5.6, 5.6, 12.5, 5.6, 5.642):
             Telemetria.objects.create(sensor=self.sensor, valor=value)
         occurrences = self.history(ordenacao='recentes', limit=10).data['results']
         self.assertEqual(len(occurrences), 2)
         self.assertTrue(all(a['status'] == 'resolvido' and a['data_normalizacao'] for a in occurrences))
         self.assertEqual(occurrences[1]['nivel'], 'critico')
-        self.assertEqual([h['nivel'] for h in occurrences[1]['historico_niveis']], ['medio','critico'])
+        self.assertEqual(occurrences[1]['historico_niveis'], [])
         open_orders = self.client.get('/api/ordens-servico/', {'sensor_origem':self.sensor.pk, 'abertas':'true', 'limit':3})
         self.assertEqual(open_orders.data['count'], 1)
         order = open_orders.data['results'][0]
-        self.assertEqual((order['tipo_os'], order['status']), ('corretiva','pendente'))
+        self.assertEqual((order['tipo_os'], order['status']), ('corretiva','aberta'))
         self.assertEqual({a['ordem_servico_id'] for a in occurrences}, {order['id']})
         self.assertTrue(all(a['ordem_servico_acessivel'] for a in occurrences))
         self.assertFalse(OrdemServico.objects.filter(tipo_os='preditiva').exists())
@@ -89,7 +88,7 @@ class SensorHistoryTests(APITestCase):
         for i in range(12):
             OrdemServico.objects.create(equipamento=self.equipment, sensor_origem=self.sensor,
                 tipo_os='corretiva' if i % 2 else 'preditiva', titulo=f'Inspeção {i}',
-                status='pendente' if i < 4 else 'cancelada' if i % 2 else 'concluida',
+                status='aberta' if i < 4 else 'concluida',
                 data_abertura=timezone.now()-timedelta(days=20))
         opened = self.client.get('/api/ordens-servico/', {'sensor_origem':self.sensor.pk, 'abertas':'true','limit':3})
         self.assertEqual(opened.data['count'], 4)

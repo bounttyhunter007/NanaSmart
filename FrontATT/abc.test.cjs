@@ -27,19 +27,10 @@ function fixture(handler) {
   return { app, requests };
 }
 
-test('última elevação da OS considera todas as ocorrências e o instante de registro', () => {
+test('rótulo de alerta e normalização de ocorrências usam limite único sem escada baixo/médio', () => {
   const { app } = fixture(() => ({}));
-  const order = { historico_alertas: [
-    { id: 1, historico_niveis: [{ nivel_anterior: 'baixo', nivel: 'critico', ocorrido_em: '2026-11-11T14:00:00Z', registrado_em: '2026-11-11T14:00:00Z' }] },
-    { id: 2, historico_niveis: [{ nivel_anterior: 'baixo', nivel: 'medio', ocorrido_em: '2026-11-11T13:00:00Z', registrado_em: '2026-11-11T15:00:00Z' }] },
-  ] };
-  assert.equal(app.orderLastEscalation(order).alerta_id, 2);
-  assert.equal(app.orderLastEscalation(order).nivel, 'medio');
-  assert.equal(app.orderEscalations(order).length, 2);
-  assert.equal(app.orderLastEscalation({}), null);
-  assert.equal(app.orderLastEscalation({ historico_alertas: [{ id: 1, historico_niveis: [] }] }), null);
-  assert.equal(app.alertLevelLabel('medio'), 'Médio');
-  assert.equal(app.alertLevelLabel(null), 'Não registrado');
+  assert.equal(app.alertLevelLabel('critico'), 'Crítico');
+  assert.equal(app.alertLevelLabel(null), 'Crítico');
 });
 
 test('datas da OS sempre incluem calendário completo e segundos', () => {
@@ -76,7 +67,7 @@ test('filtro A definir é independente de C e limpeza retorna à fila aberta', a
   assert.equal(new URL(requests[0].url).searchParams.get('prioridade'), 'a_definir');
   app.filters.ordens.status = 'concluida'; app.filters.ordens.search = 'motor';
   await app.clearOrderFilters();
-  assert.equal(app.filters.ordens.status, 'abertas');
+  assert.equal(app.filters.ordens.status, 'em_aberto');
   assert.equal(app.filters.ordens.prioridade, '');
   assert.equal(app.orderState.total, 5);
 });
@@ -269,29 +260,33 @@ test('falha na consulta oferece nova tentativa sem exibir dados da ordem anterio
   assert.equal(app.orderDetail.order.id, 12);
 });
 
-test('assumir e iniciar sincronizam detalhes e lista e liberam ações seguintes', async () => {
-  let current = { id: 12, equipamento: 5, status: 'pendente', responsavel: null };
+test('assumir e liberar sincronizam detalhes e lista e liberam ações seguintes', async () => {
+  let current = { id: 12, equipamento: 5, status: 'aberta', responsavel: null };
   const { app } = fixture((url, options) => {
-    if (options.method === 'PATCH') current = { ...current, ...JSON.parse(options.body), responsavel_nome: 'Técnico' };
+    if (options.method === 'PATCH') {
+      const body = JSON.parse(options.body);
+      current = { ...current, ...body, responsavel_nome: body.responsavel ? 'Técnico' : null };
+    }
     return url.includes('/usuarios/') ? { results: [] } : { ...current };
   });
   app.lists.ordens = [{ ...current }];
   await app.openOrderDetails(current);
   await app.assumirOS(app.orderDetail.order);
-  assert.equal(app.orderDetail.order.status, 'andamento');
+  assert.equal(app.orderDetail.order.status, 'pendente');
   assert.equal(app.orderDetail.order.responsavel, 1);
   assert.equal(app.orderDetail.order.responsavel_nome, 'Técnico');
   assert.equal(app.orderDetail.order._assumindo, false);
-  assert.equal(app.lists.ordens[0].status, 'andamento');
-  current.status = 'pendente';
-  await app.openOrderDetails(current);
-  await app.iniciarAtendimento(app.orderDetail.order);
-  assert.equal(app.orderDetail.order.status, 'andamento');
+  assert.equal(app.lists.ordens[0].status, 'pendente');
+  assert.equal(app.iniciarAtendimento, undefined);
+  await app.liberarOS(app.orderDetail.order);
+  assert.equal(app.orderDetail.order.status, 'aberta');
+  assert.equal(app.orderDetail.order.responsavel, null);
   assert.equal(app.orderDetail.order._assumindo, false);
+  assert.equal(app.lists.ordens[0].status, 'aberta');
 });
 
 test('edição, encerramento e ajuste de prioridade atualizam a O.S. aberta', async () => {
-  let current = { id: 12, titulo: 'Inspecionar', descricao: 'Conferir vedação', equipamento: 5, status: 'andamento', responsavel: 1, prioridade: 'B' };
+  let current = { id: 12, titulo: 'Inspecionar', descricao: 'Conferir vedação', equipamento: 5, status: 'pendente', responsavel: 1, prioridade: 'B' };
   const { app } = fixture((url, options) => {
     if (url.includes('historico_prioridade')) return { results: [] };
     if (url.includes('/ordens-servico/12/')) {

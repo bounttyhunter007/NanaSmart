@@ -56,7 +56,7 @@ class OperadorAccessTests(APITestCase):
     def test_operational_and_management_endpoints_are_forbidden(self):
         urls = ['/api/empresas/', '/api/usuarios/', '/api/tipos-equipamento/',
                 '/api/criterios-criticidade/', '/api/criterios-criticidade/atual/',
-                '/api/historico-criticidade/', '/api/planos-manutencao/', '/api/historico/',
+                '/api/historico-criticidade/', '/api/historico/',
                 '/api/ordens-servico/', f'/api/ordens-servico/{self.ordem.pk}/',
                 '/api/telemetria/sensores/', '/api/telemetria/leituras/',
                 '/api/telemetria/trend-config/', '/api/telemetria/tendencias/',
@@ -80,7 +80,7 @@ class OperadorAccessTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         ordem = OrdemServico.objects.get(pk=response.data['id'])
         self.assertEqual((ordem.tipo_os, ordem.status, ordem.responsavel_id, ordem.prioridade),
-                         ('corretiva', 'pendente', None, 'B'))
+                         ('corretiva', 'aberta', None, 'B'))
         self.assertTrue(ordem.risco_seguranca)
         self.assertIsNone(ordem.alerta_origem_id)
         self.assertEqual(ordem.evidencia_preditiva, {})

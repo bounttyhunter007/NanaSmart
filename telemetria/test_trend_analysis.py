@@ -129,7 +129,7 @@ class TrendAnalysisRulesTests(TestCase):
         sync_sensor_trend(self.sensor.id)
         self.assertFalse(Alerta.objects.filter(sensor=self.sensor, origem='tendencia', status='ativo').exists())
         self.assertTrue(Alerta.objects.filter(sensor=self.sensor, origem='tendencia', status='resolvido').exists())
-        self.assertEqual(OrdemServico.objects.get(tipo_os='preditiva').status, 'pendente')
+        self.assertEqual(OrdemServico.objects.get(tipo_os='preditiva').status, 'aberta')
 
     def test_predictive_order_is_linked_and_not_recreated_after_conclusion(self):
         TrendConfig.objects.create(duracao_minima_minutos=30, sensor=self.sensor, num_leituras=3, periodo_horas=24)
@@ -301,34 +301,33 @@ class TrendAnalysisRulesTests(TestCase):
 
     def test_real_limit_alert_and_order_are_visible_even_with_trends_disabled(self):
         TrendConfig.objects.create(duracao_minima_minutos=30, sensor=self.sensor, ativo=False)
-        self.sensor.limite_alerta_baixo_pct = 60
-        self.sensor.limite_alerta_medio_pct = 75
-        self.sensor.limite_alerta_critico_pct = 90
-        self.sensor.save()
         Telemetria.objects.create(sensor=self.sensor, valor=90)
+        self.assertFalse(Alerta.objects.filter(origem='limite').exists())
         Telemetria.objects.create(sensor=self.sensor, valor=100)
         result = analyze_sensor_trend(self.sensor.pk)
         alert = Alerta.objects.get(origem='limite')
         self.assertEqual(result['limit_alert']['id'], alert.pk)
         self.assertEqual(result['limit_alert']['level'], 'critico')
         self.assertEqual(result['limit_alert']['work_order']['id'], alert.ordem_servico_id)
-        self.assertEqual(result['sensor_info']['limite_alerta_critico_pct'], 90)
+        self.assertNotIn('limite_alerta_critico_pct', result['sensor_info'])
         self.assertEqual(OrdemServico.objects.get().tipo_os, 'corretiva')
         self.assertFalse(result['analysis_enabled'])
         self.assertIsNone(result['active_alert_id'])
 
     def test_predictive_and_real_limit_flows_remain_independent_and_idempotent(self):
         from .limit_service import sync_limit_reading
-        self._readings([50, 60], start=timezone.now() - timedelta(hours=1))
-        reading = Telemetria.objects.create(sensor=self.sensor, valor=70)
+        self._readings([50, 60, 70], start=timezone.now() - timedelta(hours=1))
         for _ in range(2):
-            result = sync_sensor_trend(self.sensor.pk)
+            predictive = sync_sensor_trend(self.sensor.pk)
+        reading = Telemetria.objects.create(sensor=self.sensor, valor=100)
+        for _ in range(2):
             sync_limit_reading(reading)
+        result = analyze_sensor_trend(self.sensor.pk)
         self.assertEqual(Alerta.objects.count(), 2)
         self.assertEqual(OrdemServico.objects.count(), 2)
         self.assertIsNotNone(result['limit_alert'])
-        self.assertIsNotNone(result['predictive_work_order'])
-        self.assertNotEqual(result['limit_alert']['work_order']['id'], result['predictive_work_order']['id'])
+        self.assertIsNotNone(predictive['predictive_work_order'])
+        self.assertNotEqual(result['limit_alert']['work_order']['id'], predictive['predictive_work_order']['id'])
 
     def test_periodic_command_is_idempotent_and_get_analysis_is_read_only(self):
         self._readings([20, 40, 60])

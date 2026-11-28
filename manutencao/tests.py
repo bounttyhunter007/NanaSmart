@@ -78,7 +78,7 @@ class OSTests(APITestCase):
             equipamento=self.motor,
             titulo='OS para Concluir',
             descricao='Teste',
-            status='andamento',
+            status='aberta',
             responsavel=None,
         )
         self.client.force_authenticate(user=self.tecnico1)
@@ -87,41 +87,48 @@ class OSTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['responsavel'], self.tecnico1.id)
 
-    def test_tecnico_assume_os_backend_assigns_responsavel(self):
-        """Ao assumir uma O.S. sem responsável, o backend deve atribuir o técnico automaticamente."""
+    def test_tecnico_assume_os_backend_assigns_responsavel_e_libera(self):
+        """Ao assumir O.S. aberta vira pendente com técnico; ao liberar retorna a aberta sem atribuição."""
         os = OrdemServico.objects.create(
             equipamento=self.motor,
             titulo='OS para Assumir',
             descricao='Teste',
-            status='pendente',
+            status='aberta',
             responsavel=None,
         )
         self.client.force_authenticate(user=self.tecnico1)
         url = reverse('ordens-servico-detail', args=[os.id])
-        response = self.client.patch(url, {'status': 'andamento'}, format='json')
+        response = self.client.patch(url, {'responsavel': self.tecnico1.id, 'status': 'pendente'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['responsavel'], self.tecnico1.id)
+        self.assertEqual(response.data['status'], 'pendente')
 
-    def test_tecnico_create_os_andamento_assigns_self(self):
-        """Ao criar uma O.S. em andamento, o backend deve atribuir o técnico automaticamente."""
+        liberar = self.client.patch(url, {'responsavel': None, 'status': 'aberta'}, format='json')
+        self.assertEqual(liberar.status_code, status.HTTP_200_OK)
+        self.assertIsNone(liberar.data['responsavel'])
+        self.assertEqual(liberar.data['status'], 'aberta')
+
+    def test_tecnico_create_os_pendente_assigns_self(self):
+        """Ao criar uma O.S. pendente sem responsável, o backend deve atribuir o técnico automaticamente."""
         self.client.force_authenticate(user=self.tecnico1)
         payload = {
             'equipamento': self.motor.id,
-            'titulo': 'OS Criada Andamento',
+            'titulo': 'OS Criada Pendente',
             'descricao': 'Teste',
-            'status': 'andamento',
+            'status': 'pendente',
             'responsavel': None,
         }
         response = self.client.post(self.os_url, payload, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['responsavel'], self.tecnico1.id)
+        self.assertEqual(response.data['status'], 'pendente')
 
     def test_concluir_os_cria_historico_unico_no_backend(self):
         os = OrdemServico.objects.create(
             equipamento=self.motor,
             titulo='OS com histórico',
             descricao='Serviço concluído',
-            status='andamento',
+            status='aberta',
         )
         self.client.force_authenticate(user=self.gestor)
         url = reverse('ordens-servico-detail', args=[os.id])
@@ -199,9 +206,11 @@ class PriorizacaoTests(APITestCase):
         self.assertIsNone(prioridade)
         self.assertIn('sem criticidade avaliada', justificativa)
 
-    def test_preventiva_herda_a_classe_sem_prioridade_do_plano(self):
-        prioridade, _, _ = PrioridadeOSService.calcular(self.equipamento, 'preventiva', 'ausente', prioridade_plano='media')
-        self.assertEqual(prioridade, 'A')
+    def test_preditiva_e_corretiva_herdam_criticidade(self):
+        prioridade_pred, _, _ = PrioridadeOSService.calcular(self.equipamento, 'preditiva', 'ausente')
+        prioridade_corr, _, _ = PrioridadeOSService.calcular(self.equipamento, 'corretiva', 'ausente')
+        self.assertEqual(prioridade_pred, 'A')
+        self.assertEqual(prioridade_corr, 'A')
 
     def test_api_preserva_contexto_da_abertura_e_prioridade_manual_de_gestor(self):
         self.client.force_authenticate(self.gestor)

@@ -1,14 +1,10 @@
 from django_filters import rest_framework as filters
 from .models import Alerta
-from django.db.models import Case, When, IntegerField
 
 
 def ordenar_historico(queryset):
-    """Gravidade antes da paginação; aberturas recentes desempatarão cada nível."""
-    return queryset.alias(gravidade_historico=Case(
-        When(nivel='critico', then=0), When(nivel='medio', then=1),
-        When(nivel='baixo', then=2), default=3, output_field=IntegerField(),
-    )).order_by('gravidade_historico', '-data_alerta', '-pk')
+    """Ordena o histórico de alertas do mais recente para o mais antigo."""
+    return queryset.order_by('-data_alerta', '-pk')
 
 
 class AlertaFilter(filters.FilterSet):

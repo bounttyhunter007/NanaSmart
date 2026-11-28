@@ -16,7 +16,7 @@ class OrdemServicoFilter(df_filters.FilterSet):
         choices=[
             ('limite', 'Limite operacional'),
             ('tendencia', 'Tendência preditiva'),
-            ('manual', 'Manual / Preventiva'),
+            ('manual', 'Abertura manual'),
         ],
         method='filter_origin',
     )
@@ -47,14 +47,14 @@ class OrdemServicoFilter(df_filters.FilterSet):
         if not value:
             return qs
         return qs.filter(tipo_os='preditiva').annotate(
-            attendance_rank=Case(When(status__in=['pendente', 'andamento'], then=0), default=1, output_field=IntegerField()),
+            attendance_rank=Case(When(status__in=['aberta', 'pendente'], then=0), default=1, output_field=IntegerField()),
         ).order_by('attendance_rank', '-data_abertura', '-pk')
 
     def filter_priority(self, qs, name, value):
         return qs.filter(prioridade__isnull=True) if value == 'a_definir' else qs.filter(prioridade=value)
 
     def filter_open(self, qs, name, value):
-        return qs.filter(status__in=['pendente', 'andamento']) if value else qs
+        return qs.filter(status__in=['aberta', 'pendente']) if value else qs
 
     def filter_owner(self, qs, name, value):
         return qs.filter(responsavel=self.request.user) if value == 'minhas' else qs.filter(responsavel__isnull=True)

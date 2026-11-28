@@ -26,64 +26,53 @@ class TelemetriaAlertTests(APITestCase):
         )
         self.leitura_url = reverse('leituras-list')
 
-    def test_alert_escalation(self):
-        """Testa se os alertas e O.S. são gerados e escalados conforme o valor da leitura."""
-        # 1. Alerta Baixo (75% de 100 = 75.0)
-        data_baixo = {"sensor": self.sensor.id, "valor": 75.0}
-        self.client.post(self.leitura_url, data_baixo)
+    def test_single_limit_alert_and_order_generation(self):
+        """Testa se alerta crítico e O.S. corretiva são gerados apenas ao atingir o limite."""
+        self.client.post(self.leitura_url, {"sensor": self.sensor.id, "valor": 80.0})
+        self.assertFalse(Alerta.objects.filter(equipamento=self.motor, status='ativo').exists())
+
+        self.client.post(self.leitura_url, {"sensor": self.sensor.id, "valor": 100.0})
         alerta = Alerta.objects.filter(equipamento=self.motor, status='ativo').first()
         self.assertIsNotNone(alerta)
-        self.assertEqual(alerta.nivel, 'baixo')
-        
-        os = OrdemServico.objects.filter(equipamento=self.motor, status='pendente').first()
+        self.assertEqual(alerta.nivel, 'critico')
+
+        os = OrdemServico.objects.filter(equipamento=self.motor, status='aberta').first()
         self.assertIsNotNone(os)
         self.assertIsNone(os.prioridade)  # Sem criticidade avaliada: requer triagem explícita.
 
-        # 2. Alerta Médio (90% de 100 = 90.0) -> Escalada
-        data_medio = {"sensor": self.sensor.id, "valor": 90.0}
-        self.client.post(self.leitura_url, data_medio)
-        alerta.refresh_from_db()
-        self.assertEqual(alerta.nivel, 'medio')
-        
-        os.refresh_from_db()
-        self.assertIsNone(os.prioridade)
+        # Leitura acima do limite mantém o mesmo alerta e a mesma O.S.
+        self.client.post(self.leitura_url, {"sensor": self.sensor.id, "valor": 110.0})
+        self.assertEqual(Alerta.objects.filter(equipamento=self.motor, status='ativo').count(), 1)
+        self.assertEqual(OrdemServico.objects.filter(equipamento=self.motor, status='aberta').count(), 1)
 
-        # 3. Alerta Crítico (110% de 100 = 110.0) -> Escalada Máxima
-        data_critico = {"sensor": self.sensor.id, "valor": 110.0}
-        self.client.post(self.leitura_url, data_critico)
-        alerta.refresh_from_db()
-        self.assertEqual(alerta.nivel, 'critico')
-        
-        os.refresh_from_db()
-        self.assertIsNone(os.prioridade)
-
-    def test_custom_alert_thresholds(self):
+    def test_custom_single_limit_and_validation(self):
         sensor = Sensor.objects.create(
             equipamento=self.motor,
             nome="Sensor Temp Custom",
             tipo="temperatura",
             unidade_medida="°C",
             limite_alerta=120.0,
-            limite_alerta_baixo_pct=60.0,
-            limite_alerta_medio_pct=90.0,
-            limite_alerta_critico_pct=95.0,
         )
 
-        # Alerta baixo quando atingir 72.0 (60% de 120)
-        self.client.post(self.leitura_url, {"sensor": sensor.id, "valor": 72.0})
-        alerta = Alerta.objects.filter(equipamento=self.motor, tipo_alerta=f"Alerta de {sensor.get_tipo_display()}", status='ativo').first()
+        # Abaixo de 120 não gera alerta
+        self.client.post(self.leitura_url, {"sensor": sensor.id, "valor": 119.9})
+        self.assertFalse(Alerta.objects.filter(sensor=sensor).exists())
+
+        # Aos 120.0 gera alerta crítico único
+        self.client.post(self.leitura_url, {"sensor": sensor.id, "valor": 120.0})
+        alerta = Alerta.objects.filter(sensor=sensor, status='ativo').first()
         self.assertIsNotNone(alerta)
-        self.assertEqual(alerta.nivel, 'baixo')
-
-        # Escalada para médio aos 108.0 (90% de 120)
-        self.client.post(self.leitura_url, {"sensor": sensor.id, "valor": 108.0})
-        alerta.refresh_from_db()
-        self.assertEqual(alerta.nivel, 'medio')
-
-        # Escalada para crítico aos 114.0 (95% de 120)
-        self.client.post(self.leitura_url, {"sensor": sensor.id, "valor": 114.0})
-        alerta.refresh_from_db()
         self.assertEqual(alerta.nivel, 'critico')
+
+        # Valida limite_alerta <= 0 na API
+        resp = self.client.post(reverse('sensores-list'), {
+            "equipamento": self.motor.id,
+            "nome": "Sensor Inválido",
+            "tipo": "temperatura",
+            "unidade_medida": "°C",
+            "limite_alerta": 0,
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
 
     def test_tecnico_nao_pode_inserir_leitura(self):
         tecnico = Usuario.objects.create_user(

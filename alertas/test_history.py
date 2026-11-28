@@ -34,7 +34,7 @@ class AlertHistoryTests(APITestCase):
         return Telemetria.objects.create(sensor=self.sensor, valor=value)
 
     def test_todos_os_perfis_consultam_sem_escrever(self):
-        self.read(90)
+        self.read(105)
         alerta = Alerta.objects.get()
         url = reverse('alertas-detail', args=[alerta.pk])
         for role in ('admin', 'gestor', 'tecnico'):
@@ -50,14 +50,14 @@ class AlertHistoryTests(APITestCase):
     def test_evidencias_preservam_cinquenta_leituras_e_nao_mudam(self):
         for i in range(55):
             self.read(0 if i == 6 else 20)
-        trigger = self.read(75)
+        trigger = self.read(102)
         alerta = Alerta.objects.get()
         snapshot = deepcopy(alerta.dados_deteccao)
         self.assertEqual(len(snapshot['leituras']), 50)
         self.assertEqual(snapshot['leituras'][-1]['id'], trigger.pk)
         self.assertEqual(snapshot['leituras'][0]['valor'], 0)
-        self.assertEqual(snapshot['nivel'], 'baixo')
-        self.assertEqual(snapshot['analise']['limites_pct']['medio'], 85)
+        self.assertEqual(snapshot['nivel'], 'critico')
+        self.assertEqual(snapshot['limite_operacional'], 100)
         self.read(110)
         self.sensor.nome = 'Renomeado'
         self.sensor.limite_alerta = 120
@@ -68,7 +68,7 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(alerta.dados_deteccao, snapshot)
         self.assertEqual(alerta.nivel, 'critico')
         self.assertEqual(alerta.data_normalizacao, normal.timestamp)
-        self.assertEqual(alerta.ordem_servico.status, 'pendente')
+        self.assertEqual(alerta.ordem_servico.status, 'aberta')
         self.sensor.delete()
         data = self.client.get(reverse('alertas-detail', args=[alerta.pk])).data
         self.assertIsNone(data['sensor'])
@@ -76,7 +76,7 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(data['dados_deteccao'], snapshot)
 
     def test_equipamento_com_historico_deve_ser_desativado(self):
-        self.read(90)
+        self.read(105)
         with self.assertRaises(ProtectedError):
             self.equipamento.delete()
         response = self.client.delete(reverse('equipamentos-detail', args=[self.equipamento.pk]))
@@ -86,7 +86,7 @@ class AlertHistoryTests(APITestCase):
                                            {'status': 'inativo'}, format='json').status_code, 200)
 
     def test_recorrencia_preserva_snapshot_e_reutiliza_ordem_aberta(self):
-        self.read(90)
+        self.read(105)
         anterior = Alerta.objects.get()
         self.read(20)
         self.read(20)
@@ -97,7 +97,7 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(atual.dados_deteccao['nivel'], 'critico')
         self.assertEqual(OrdemServico.objects.count(), 1)
 
-    def test_tendencia_preserva_janela_nivel_maximo_e_normalizacao(self):
+    def test_tendencia_preserva_janela_e_normalizacao(self):
         now = timezone.now()
         sample = {
             'analysis_enabled': True, 'insufficient_data': False, 'is_anomalous': True,
@@ -113,7 +113,7 @@ class AlertHistoryTests(APITestCase):
             sync_sensor_trend(self.sensor.pk)
         alerta = Alerta.objects.get()
         snapshot = deepcopy(alerta.dados_deteccao)
-        lower = dict(sample, risk_level='medio', readings_summary=[{'valor': 30, 'timestamp': now.isoformat()}])
+        lower = dict(sample, risk_level='alto', readings_summary=[{'valor': 30, 'timestamp': now.isoformat()}])
         with patch('telemetria.predictive_service.analyze_sensor_trend', return_value=lower):
             sync_sensor_trend(self.sensor.pk)
         with patch('telemetria.predictive_service.analyze_sensor_trend', return_value=dict(lower, is_anomalous=False)):
@@ -122,7 +122,7 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(alerta.dados_deteccao, snapshot)
         self.assertEqual(alerta.nivel, 'critico')
         self.assertIsNotNone(alerta.data_normalizacao)
-        self.assertEqual(alerta.ordem_servico.status, 'pendente')
+        self.assertEqual(alerta.ordem_servico.status, 'aberta')
 
     def legacy(self, equipamento=None, **kwargs):
         # Registros históricos de versões anteriores não passam pela API.
@@ -133,12 +133,13 @@ class AlertHistoryTests(APITestCase):
 
     def test_filtros_exportacao_e_ordenacao_usam_o_mesmo_historico(self):
         now = timezone.now()
-        first = self.legacy(nivel='medio', sensor=self.sensor)
-        second = self.legacy(nivel='medio', sensor=self.sensor)
-        self.legacy(nivel='baixo')
+        first = self.legacy(nivel='critico', sensor=self.sensor)
+        second = self.legacy(nivel='critico', sensor=self.sensor)
+        other_eq = Equipamento.objects.create(empresa=self.empresa, nome='Motor Secundário', numero_serie='SEC')
+        self.legacy(equipamento=other_eq, nivel='critico')
         Alerta.objects.filter(pk__in=[first.pk, second.pk]).update(data_alerta=now)
         params = {'equipamento': self.equipamento.pk, 'sensor': self.sensor.pk, 'origem': 'manual',
-                  'nivel': 'medio', 'search': 'legado', 'data_de': (now - timedelta(minutes=1)).isoformat(),
+                  'nivel': 'critico', 'search': 'legado', 'data_de': (now - timedelta(minutes=1)).isoformat(),
                   'data_ate': now.isoformat(), 'limit': 1}
         response = self.client.get(reverse('alertas-list'), params)
         self.assertEqual(response.status_code, 200, response.data)
@@ -154,24 +155,24 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(self.client.get(reverse('alertas-list'), invalid).status_code, 400)
         self.assertEqual(self.client.get(reverse('exportar-alertas', args=['csv']), invalid).status_code, 400)
 
-    def test_gravidade_precede_data_e_paginacao_tambem_na_exportacao(self):
+    def test_ordenacao_recente_e_paginacao_tambem_na_exportacao(self):
         now = timezone.now()
-        low = self.legacy(nivel='baixo')
-        medium = self.legacy(nivel='medio')
-        critical_old = self.legacy(nivel='critico', status='resolvido')
-        critical_new = self.legacy(nivel='critico')
-        for alerta, age in ((low, 0), (medium, 1), (critical_new, 24), (critical_old, 48)):
+        newest = self.legacy(nivel='critico')
+        recent = self.legacy(nivel='critico')
+        old = self.legacy(nivel='critico', status='resolvido')
+        older = self.legacy(nivel='critico')
+        for alerta, age in ((newest, 0), (recent, 1), (old, 24), (older, 48)):
             Alerta.objects.filter(pk=alerta.pk).update(data_alerta=now - timedelta(hours=age))
         response = self.client.get(reverse('alertas-list'), {'limit': 2})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['count'], 4)
-        self.assertEqual([row['id'] for row in response.data['results']], [critical_new.pk, critical_old.pk])
+        self.assertEqual([row['id'] for row in response.data['results']], [newest.pk, recent.pk])
         following = self.client.get(response.data['next'])
-        self.assertEqual([row['id'] for row in following.data['results']], [medium.pk, low.pk])
+        self.assertEqual([row['id'] for row in following.data['results']], [old.pk, older.pk])
         with patch('exportacao.views._despachar_formato', side_effect=lambda *args: Response({'rows': args[-1]})):
             exported = self.client.get(reverse('exportar-alertas', args=['csv']))
         self.assertEqual([row[0] for row in exported.data['rows']],
-                         [critical_new.pk, critical_old.pk, medium.pk, low.pk])
+                         [newest.pk, recent.pk, old.pk, older.pk])
 
     def test_isolamento_de_empresa_na_lista_detalhe_exportacao_e_dashboard(self):
         other_eq = Equipamento.objects.create(empresa=self.outra, nome='Outro', numero_serie='OTHER')
@@ -184,7 +185,7 @@ class AlertHistoryTests(APITestCase):
         self.assertEqual(self.client.get(reverse('dashboard-summary')).data['alertas_24h']['total'], 0)
 
     def test_exportacoes_reais_suportam_motivos_longos_e_texto_literal(self):
-        self.read(90)
+        self.read(105)
         alerta = Alerta.objects.get()
         evidence = dict(alerta.dados_deteccao, descricao='Temperatura < limite & motor <A>. ' * 120)
         Alerta.objects.filter(pk=alerta.pk).update(dados_deteccao=evidence)
@@ -205,14 +206,14 @@ class AlertHistoryTests(APITestCase):
         future = self.legacy()
         Alerta.objects.filter(pk=future.pk).update(data_alerta=now + timedelta(minutes=1))
         for i in range(8):
-            recent = self.legacy(nivel='medio', status='resolvido')
+            recent = self.legacy(nivel='critico', status='resolvido')
             Alerta.objects.filter(pk=recent.pk).update(data_alerta=now - timedelta(minutes=i))
         boundary = self.legacy(nivel='critico')
         Alerta.objects.filter(pk=boundary.pk).update(data_alerta=now - timedelta(hours=24))
         with patch('manutencao.dashboards.views.timezone.now', return_value=now):
             data = self.client.get(reverse('dashboard-summary')).data
         self.assertEqual(data['alertas_24h']['total'], 9)
-        self.assertEqual(data['alertas_24h']['medio'], 8)
+        self.assertEqual(data['alertas_24h']['critico'], 9)
         self.assertEqual(len(data['alertas_recentes']), 6)
         self.assertNotIn(old.pk, [row['id'] for row in data['alertas_recentes']])
         self.assertEqual(data['alertas_ativos']['total'], 3)

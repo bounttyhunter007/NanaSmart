@@ -87,10 +87,10 @@ test('triagem de equipamentos calcula resumo, filtra por criticidade A e limpa f
   assert.equal(app.isEquipmentQuickFilterActive('todos'), true);
 });
 
-test('telemetria calcula faixa operacional, resumo de thresholds e sensores ativos', () => {
+test('telemetria calcula faixa operacional, limite único e sensores ativos', () => {
   const { app } = fixture();
   app.telemetry.sensors = [
-    { id: 10, nome: 'Temp Mancal', tipo: 'temperatura', limite_alerta: 100, limite_alerta_baixo_pct: 60, limite_alerta_medio_pct: 80, limite_alerta_critico_pct: 95, ativo: true },
+    { id: 10, nome: 'Temp Mancal', tipo: 'temperatura', limite_alerta: 100, unidade_medida: '°C', ativo: true },
     { id: 11, nome: 'Vibração Eixo', tipo: 'vibracao', limite_alerta: 10, ativo: false },
   ];
 
@@ -99,13 +99,12 @@ test('telemetria calcula faixa operacional, resumo de thresholds e sensores ativ
   assert.equal(app.sensorTipoIcon('desconhecido'), '⬡');
 
   const th = app.telemetrySensorThresholdsSummary(app.telemetry.sensors[0]);
-  assert.deepEqual({ ...th }, { lowPct: 60, medPct: 80, critPct: 95, lowVal: 60, medVal: 80, critVal: 95 });
+  assert.deepEqual({ ...th }, { limit: 100, unit: '°C' });
   assert.equal(app.telemetrySensorThresholdsSummary({ id: 99, limite_alerta: 0 }), null);
 
   assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 50 }).tone, 'ok');
-  assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 65 }).tone, 'alert-low');
-  assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 82 }).tone, 'warn');
-  assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 96 }).tone, 'danger');
+  assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 82 }).tone, 'ok');
+  assert.equal(app.telemetryReadingStatus({ sensor: 10, valor: 100 }).tone, 'danger');
   assert.equal(app.telemetryReadingStatus({ sensor: 999, valor: 50 }), null);
 });
 

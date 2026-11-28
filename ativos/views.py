@@ -5,8 +5,8 @@ from .models import CriteriosCriticidade
 from .serializers import CriteriosCriticidadeSerializer
 from .services import CRITERIOS_SUGERIDOS
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import Equipamento, EquipamentoLocalizacao, PlanoManutencao, TipoEquipamento, HistoricoCriticidadeEquipamento
-from .serializers import (EquipamentoSerializer, EquipamentoLocalizacaoSerializer, PlanoManutencaoSerializer,
+from .models import Equipamento, EquipamentoLocalizacao, TipoEquipamento, HistoricoCriticidadeEquipamento
+from .serializers import (EquipamentoSerializer, EquipamentoLocalizacaoSerializer,
                           TipoEquipamentoSerializer, HistoricoCriticidadeEquipamentoSerializer)
 from accounts.permissions import IsGestorOrReadOnly, IsOperationalUser, IsOperationalOrOperatorReadOnly
 from .serializers import EquipamentoOperadorSerializer
@@ -119,30 +119,6 @@ class EquipamentoLocalizacaoViewSet(viewsets.ModelViewSet):
             return EquipamentoLocalizacao.objects.none()
         user = self.request.user
         qs = EquipamentoLocalizacao.objects.select_related('equipamento')
-        if user.tipo_usuario == 'admin':
-            return qs.all()
-        if user.empresa:
-            return qs.filter(equipamento__empresa=user.empresa)
-        return qs.none()
-
-
-class PlanoManutencaoViewSet(viewsets.ModelViewSet):
-    """
-    Gerencia os planos de manutenção preditiva por horímetro.
-    Apenas Gestores e Admins podem criar/editar planos.
-    Técnicos podem visualizar.
-    """
-    serializer_class = PlanoManutencaoSerializer
-    permission_classes = [IsGestorOrReadOnly]
-    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
-    filterset_fields = ['equipamento', 'ativo', 'prioridade']
-    search_fields = ['nome_servico', 'descricao']
-
-    def get_queryset(self):
-        if getattr(self, 'swagger_fake_view', False):
-            return PlanoManutencao.objects.none()
-        user = self.request.user
-        qs = PlanoManutencao.objects.select_related('equipamento')
         if user.tipo_usuario == 'admin':
             return qs.all()
         if user.empresa:

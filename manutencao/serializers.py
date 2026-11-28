@@ -7,8 +7,6 @@ from drf_spectacular.utils import extend_schema_field
 
 
 _SERVICE_REPORT_SPLIT = re.compile(r'\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*', re.IGNORECASE)
-_ALERT_LEVEL_WEIGHT = {'baixo': 1, 'medio': 2, 'critico': 3}
-_ALERT_LEVEL_LABELS = {'baixo': 'Baixo', 'medio': 'Médio', 'critico': 'Crítico'}
 
 
 def _clean_sensor_label(nome: str | None) -> str:
@@ -28,10 +26,6 @@ def _fmt_metric(value) -> str:
         arredondado = 0.0
     texto = f'{arredondado:.2f}'.rstrip('0').rstrip('.')
     return texto.replace('.', ',')
-
-
-def _nivel_label(nivel: str | None) -> str:
-    return _ALERT_LEVEL_LABELS.get(nivel or '', '')
 
 
 def _fmt_duration_hours(hours: float | None) -> str:
@@ -79,8 +73,6 @@ class DiagnosticoAberturaOSSerializer(serializers.Serializer):
     valor_observado = serializers.FloatField(allow_null=True)
     limite_operacional = serializers.FloatField(allow_null=True)
     percentual_limite = serializers.FloatField(allow_null=True)
-    faixa_disparo_pct = serializers.FloatField(allow_null=True)
-    limites_pct = serializers.DictField(child=serializers.FloatField(), allow_null=True)
     ritmo_por_hora = serializers.FloatField(allow_null=True)
     direcao = serializers.CharField(allow_null=True, allow_blank=True)
     previsao_limite_em = serializers.CharField(allow_null=True, allow_blank=True)
@@ -139,7 +131,7 @@ class OrdemServicoOperadorSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         return super().create({**validated_data, 'tipo_os': 'corretiva',
-                               'status': 'pendente', 'responsavel': None})
+                               'status': 'aberta', 'responsavel': None})
 
 
 class OrdemServicoSerializer(serializers.ModelSerializer):
@@ -208,11 +200,6 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
         unidade = (sensor.unidade_medida if sensor else None) or ev.get('unidade_medida') or ''
 
         total_ocorrencias = len(alertas)
-        nivel_pico = max(
-            (a.nivel for a in alertas if a.nivel in _ALERT_LEVEL_WEIGHT),
-            key=_ALERT_LEVEL_WEIGHT.__getitem__,
-            default=None,
-        )
         alerta_ativo = any(a.status == 'ativo' and a.data_normalizacao is None for a in alertas)
         normalizados = [a.data_normalizacao for a in alertas if a.data_normalizacao is not None]
         normalizado_em_agg = None if alerta_ativo else (
@@ -274,14 +261,12 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 'valor_observado': valor,
                 'limite_operacional': limite,
                 'percentual_limite': pct,
-                'faixa_disparo_pct': None,
-                'limites_pct': None,
                 'ritmo_por_hora': ritmo,
                 'direcao': analise.get('direction'),
                 'previsao_limite_em': analise.get('projected_breach_at'),
                 'previsao_horas': previsao_horas,
                 'nivel_inicial': det.get('nivel') or ev.get('nivel'),
-                'nivel_maximo': nivel_pico or (alerta.nivel if alerta else ev.get('nivel')),
+                'nivel_maximo': (alerta.nivel if alerta else ev.get('nivel')),
                 'total_ocorrencias': max(total_ocorrencias, 1 if alerta else 0),
                 'alerta_ativo': alerta_ativo,
                 'normalizado_em': normalizado_em_agg,
@@ -314,43 +299,15 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 if isinstance(valor, (int, float)) and isinstance(limite, (int, float)) and limite > 0
                 else None
             )
-            limites_raw = (
-                analise_det.get('limites_pct')
-                or analise_det.get('limites_na_abertura_pct')
-                or analise_cur.get('limites_pct')
-                or analise_cur.get('limites_na_abertura_pct')
-            )
-            limites_pct = None
-            if isinstance(limites_raw, dict) and limites_raw:
-                limites_pct = {
-                    k: float(v)
-                    for k, v in limites_raw.items()
-                    if k in _ALERT_LEVEL_WEIGHT and isinstance(v, (int, float))
-                } or None
-            if limites_pct is None and sensor is not None:
-                limites_pct = {
-                    'baixo': float(sensor.limite_alerta_baixo_pct if sensor.limite_alerta_baixo_pct is not None else 70.0),
-                    'medio': float(sensor.limite_alerta_medio_pct if sensor.limite_alerta_medio_pct is not None else 85.0),
-                    'critico': float(sensor.limite_alerta_critico_pct if sensor.limite_alerta_critico_pct is not None else 100.0),
-                }
-            nivel_inicial = det.get('nivel') or alerta.nivel
-            faixa_disparo_pct = (
-                limites_pct.get(nivel_inicial)
-                if limites_pct and nivel_inicial in limites_pct
-                else None
-            )
             sensor_label = _clean_sensor_label(nome_sensor)
             alvo = sensor_tipo or sensor_label
-            if nivel_inicial and faixa_disparo_pct is not None:
-                causa_curta = (
-                    f'{alvo} atingiu alerta {_nivel_label(nivel_inicial)} '
-                    f'(≥ {_fmt_metric(faixa_disparo_pct)}% do limite)'
-                )
+            unit_suffix = f' {unidade_det}' if unidade_det else ''
+            if isinstance(limite, (int, float)) and limite > 0:
+                causa_curta = f'{alvo} atingiu o limite de {_fmt_metric(limite)}{unit_suffix}'
             else:
                 causa_curta = f'{alvo} atingiu limite operacional'
 
             if isinstance(valor, (int, float)) and isinstance(limite, (int, float)) and limite > 0:
-                unit_suffix = f' {unidade_det}' if unidade_det else ''
                 resumo = (
                     f'{sensor_label} registrou '
                     f'{_fmt_metric(valor)}{unit_suffix} ({_fmt_metric(pct)}% do limite de {_fmt_metric(limite)}{unit_suffix}).'
@@ -372,14 +329,12 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 'valor_observado': valor,
                 'limite_operacional': limite,
                 'percentual_limite': pct,
-                'faixa_disparo_pct': faixa_disparo_pct,
-                'limites_pct': limites_pct,
                 'ritmo_por_hora': None,
                 'direcao': None,
                 'previsao_limite_em': None,
                 'previsao_horas': None,
-                'nivel_inicial': nivel_inicial,
-                'nivel_maximo': nivel_pico or alerta.nivel,
+                'nivel_inicial': 'critico',
+                'nivel_maximo': 'critico',
                 'total_ocorrencias': total_ocorrencias,
                 'alerta_ativo': alerta_ativo,
                 'normalizado_em': normalizado_em_agg,
@@ -388,10 +343,7 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             return DiagnosticoAberturaOSSerializer(payload).data
 
         problema_texto, _ = _split_service_report(obj.descricao)
-        if obj.tipo_os == 'preventiva':
-            origem_label = 'Manutenção preventiva'
-            causa_curta = 'Manutenção preventiva programada'
-        elif obj.tipo_os == 'preditiva':
+        if obj.tipo_os == 'preditiva':
             origem_label = 'Inspeção preditiva'
             causa_curta = 'Inspeção preditiva manual'
         elif alerta:
@@ -415,14 +367,12 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             'valor_observado': None,
             'limite_operacional': sensor.limite_alerta if sensor else None,
             'percentual_limite': None,
-            'faixa_disparo_pct': None,
-            'limites_pct': None,
             'ritmo_por_hora': None,
             'direcao': None,
             'previsao_limite_em': None,
             'previsao_horas': None,
             'nivel_inicial': (alerta.dados_deteccao or {}).get('nivel') if alerta else None,
-            'nivel_maximo': nivel_pico or (alerta.nivel if alerta else None),
+            'nivel_maximo': alerta.nivel if alerta else None,
             'total_ocorrencias': total_ocorrencias,
             'alerta_ativo': alerta_ativo,
             'normalizado_em': normalizado_em_agg,
@@ -521,12 +471,12 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             if self.instance and self.instance.responsavel and self.instance.responsavel != user:
                 raise serializers.ValidationError('Técnicos não podem editar ordens atribuídas a outro técnico.')
 
-        if self.instance and self.instance.status in ('concluida', 'cancelada'):
+        if self.instance and self.instance.status == 'concluida':
             if data.get('status', self.instance.status) != self.instance.status:
-                raise serializers.ValidationError({'status': 'Uma ordem concluída ou cancelada não pode mudar de status.'})
+                raise serializers.ValidationError({'status': 'Uma ordem concluída não pode mudar de status.'})
 
         if self.instance and equipamento.pk != self.instance.equipamento_id:
-            raise serializers.ValidationError({'equipamento': 'O equipamento é fixo após abertura. Cancele a OS e abra outra para corrigir o vínculo.'})
+            raise serializers.ValidationError({'equipamento': 'O equipamento é fixo após a abertura da O.S.'})
 
         sensor = getattr(self.instance, 'sensor_origem', None)
         alerta = getattr(self.instance, 'alerta_origem', None)
@@ -538,23 +488,38 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         request = self.context.get('request')
-        if request and request.user.is_authenticated and request.user.tipo_usuario == 'tecnico':
-            responsavel = validated_data.get('responsavel')
-            if responsavel is None and validated_data.get('status') in ['andamento', 'concluida']:
-                validated_data['responsavel'] = request.user
+        user = request.user if request and request.user.is_authenticated else None
+        status = validated_data.get('status')
+        if status == 'aberta':
+            validated_data['responsavel'] = None
+        elif status in ['pendente', 'concluida'] and validated_data.get('responsavel') is None:
+            if user and user.tipo_usuario != 'operador':
+                validated_data['responsavel'] = user
         ordem = super().create(validated_data)
-        if request and request.user.is_authenticated:
-            ordem.historico_prioridade.filter(origem='herdada').update(alterado_por=request.user)
+        if user:
+            ordem.historico_prioridade.filter(origem='herdada').update(alterado_por=user)
         return ordem
 
     def update(self, instance, validated_data):
         request = self.context.get('request')
-        if request and request.user.is_authenticated and request.user.tipo_usuario == 'tecnico':
+        user = request.user if request and request.user.is_authenticated else None
+        releasing = validated_data.get('status') == 'aberta' or (
+            'responsavel' in validated_data
+            and validated_data.get('responsavel') is None
+            and validated_data.get('status') != 'pendente'
+        )
+        if releasing and validated_data.get('status') != 'concluida':
+            validated_data['responsavel'] = None
+            validated_data['status'] = 'aberta'
+        elif user and user.tipo_usuario != 'operador':
+            new_status = validated_data.get('status', instance.status)
             responsavel = validated_data.get('responsavel', instance.responsavel)
-            if instance.responsavel is None and responsavel is None:
-                validated_data['responsavel'] = request.user
-            if validated_data.get('status') == 'concluida' and validated_data.get('responsavel') is None:
-                validated_data['responsavel'] = request.user
+            if new_status in ['pendente', 'concluida'] and responsavel is None:
+                validated_data['responsavel'] = user
+            elif user.tipo_usuario == 'tecnico' and instance.responsavel is None and responsavel is None:
+                validated_data['responsavel'] = user
+                if new_status == 'aberta':
+                    validated_data['status'] = 'pendente'
         return super().update(instance, validated_data)
 
 class AjustePrioridadeSerializer(serializers.Serializer):

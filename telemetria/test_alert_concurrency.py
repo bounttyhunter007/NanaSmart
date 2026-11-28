@@ -44,20 +44,19 @@ class AlertConcurrencyTests(TransactionTestCase):
 
     @patch('telemetria.signals.sync_sensor_trend')
     def test_ingestao_simultanea_nao_duplica_ocorrencia_ou_os(self, _):
-        self.paralelo(lambda: Telemetria.objects.create(sensor_id=self.sensor.pk, valor=90))
+        self.paralelo(lambda: Telemetria.objects.create(sensor_id=self.sensor.pk, valor=105))
         self.assertEqual(Telemetria.objects.count(), 2)
         self.assertEqual(Alerta.objects.filter(origem='limite').count(), 1)
         self.assertEqual(OrdemServico.objects.count(), 1)
 
     @patch('telemetria.signals.sync_sensor_trend')
-    def test_elevacao_simultanea_registra_um_unico_horario(self, _):
-        Telemetria.objects.create(sensor=self.sensor, valor=70)
-        self.paralelo(lambda: Telemetria.objects.create(sensor_id=self.sensor.pk, valor=100))
+    def test_atualizacao_simultanea_acima_do_limite_mantem_um_unico_alerta_e_os(self, _):
+        Telemetria.objects.create(sensor=self.sensor, valor=100)
+        self.paralelo(lambda: Telemetria.objects.create(sensor_id=self.sensor.pk, valor=110))
         alerta = Alerta.objects.get()
-        self.assertEqual(len(alerta.historico_niveis), 1)
-        self.assertEqual(alerta.historico_niveis[0]['nivel_anterior'], 'baixo')
-        self.assertEqual(alerta.historico_niveis[0]['nivel'], 'critico')
-        self.assertEqual(OrdemServico.objects.get().descricao.count('[ELEVAÇÃO DO ALERTA'), 1)
+        self.assertEqual(alerta.nivel, 'critico')
+        self.assertEqual(alerta.historico_niveis, [])
+        self.assertEqual(OrdemServico.objects.count(), 1)
 
     def test_processamento_simultaneo_de_alerta_nao_duplica_os(self):
         # bulk_create evita o sinal apenas para preparar um alerta ainda sem OS.

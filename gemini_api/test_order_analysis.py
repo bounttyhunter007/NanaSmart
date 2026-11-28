@@ -258,5 +258,39 @@ class CompanyPromptTests(AnalysisFixtures):
         self.assertEqual(PromptAnaliseOS.objects.count(), 1)
         self.assertEqual(self.client.patch(self.config_url, {}, format='json').status_code, 400)
 
-    def test_legacy_global_prompts_remain_admin_only(self):
+    def test_gestor_can_manage_only_own_company_prompts(self):
+        resp = self.client.get(reverse('gemini_prompts_list'))
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertTrue(len(resp.data) >= 6)
+        first = resp.data[0]
+        self.assertEqual(first['empresa'], self.company.pk)
+        self.assertIn('categoria', first)
+        self.assertIn('onde_e_usado', first)
+        self.assertIn('exemplos', first)
+
+        # Não pode consultar nem editar prompts de outra empresa ou globais
+        self.assertEqual(
+            self.client.get(reverse('gemini_prompts_list'), {'empresa': self.other_company.pk}).status_code,
+            403,
+        )
+        update = self.client.patch(
+            reverse('gemini_prompts_detail', args=[first['id']]),
+            {'custom_text': 'Instrução da empresa 1'},
+            format='json',
+        )
+        self.assertEqual(update.status_code, 200)
+        self.assertEqual(update.data['custom_text'], 'Instrução da empresa 1')
+
+        # Técnico não acessa
+        self.client.force_authenticate(self.tech)
         self.assertEqual(self.client.get(reverse('gemini_prompts_list')).status_code, 403)
+        self.assertEqual(self.client.patch(reverse('gemini_prompts_detail', args=[first['id']]), {'custom_text': 'x'}, format='json').status_code, 403)
+
+        # Outro gestor vê padrão limpo da sua empresa
+        other_mgr = Usuario.objects.create_user(username='other_mgr_prompts', tipo_usuario='gestor', empresa=self.other_company)
+        self.client.force_authenticate(other_mgr)
+        other_list = self.client.get(reverse('gemini_prompts_list'))
+        self.assertEqual(other_list.status_code, 200)
+        matching = [item for item in other_list.data if item['key'] == first['key']][0]
+        self.assertEqual(matching['custom_text'], '')
+        self.assertEqual(self.client.patch(reverse('gemini_prompts_detail', args=[first['id']]), {'custom_text': 'Hack'}, format='json').status_code, 403)

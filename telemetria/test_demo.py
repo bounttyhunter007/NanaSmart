@@ -84,7 +84,7 @@ class TrendDemoTests(APITestCase):
         data = self.complete(140)
         self.assertFalse(data['analysis']['is_anomalous'])
         self.assertFalse(Alerta.objects.filter(status='ativo').exists())
-        self.assertEqual(set(OrdemServico.objects.values_list('status',flat=True)), {'pendente'})
+        self.assertEqual(set(OrdemServico.objects.values_list('status',flat=True)), {'aberta'})
 
     def test_only_admin_can_create_or_access_demo(self):
         self.create()

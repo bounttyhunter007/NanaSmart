@@ -109,7 +109,7 @@ createApp({
     const filters = reactive({
       equipamentos: { search: '', status: '', empresa: '', setor: '', criticidade: '' },
       alertas: { search: '', nivel: '', origem: '', equipamento: '', sensor: '', from: '', to: '', status: '', setor: '' },
-      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
+      ordens: { search: '', status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' },
       historico: { search: '', data_de: '', data_ate: '', custo_min: '', custo_max: '' },
       empresas: { search: '' },
       usuarios: { search: '' },
@@ -198,12 +198,8 @@ createApp({
     const alertReadings = computed(() => alertEvidence.value.leituras || []);
     const alertThresholds = computed(() => {
       const limit = Number(alertEvidence.value.limite_operacional);
-      if (alertEvidence.value.limite_operacional == null || !Number.isFinite(limit)) return [];
-      const percentages = alertEvidence.value.analise?.limites_pct;
-      return percentages ? ['baixo', 'medio', 'critico'].map(level => ({
-        label: { baixo: 'Baixo', medio: 'Médio', critico: 'Crítico' }[level],
-        value: limit * percentages[level] / 100, percent: percentages[level], color: nivelColor(level),
-      })) : [{ label: 'Limite superior', value: limit, color: nivelColor('critico') }];
+      if (alertEvidence.value.limite_operacional == null || !Number.isFinite(limit) || limit <= 0) return [];
+      return [{ label: 'Limite operacional', value: limit, color: nivelColor('critico') }];
     });
     const alertChart = computed(() => {
       const readings = alertReadings.value;
@@ -272,17 +268,35 @@ createApp({
     const isAdminOrGestor = computed(() => ['admin', 'gestor'].includes(me.value?.tipo_usuario));
     const isOperador = computed(() => me.value?.tipo_usuario === 'operador');
     const isTecnico = computed(() => me.value?.tipo_usuario === 'tecnico');
-    const osSemTecnicoCount = computed(() => lists.ordens.filter(o => !o.responsavel && o.status !== 'concluida' && o.status !== 'cancelada').length);
+    const osSemTecnicoCount = computed(() => lists.ordens.filter(o => !o.responsavel && o.status !== 'concluida').length);
     
     const ordensFilaPrioridade = computed(() => lists.ordens);
 
-    const userInitial = computed(() => (me.value?.username || 'U')[0].toUpperCase());
+    const userInitial = computed(() => {
+      const full = [me.value?.first_name, me.value?.last_name].filter(Boolean).join(' ').trim();
+      return (full || me.value?.username || 'U')[0].toUpperCase();
+    });
+    const userDisplayName = computed(() => {
+      const full = [me.value?.first_name, me.value?.last_name].filter(Boolean).join(' ').trim();
+      return full || me.value?.username || '—';
+    });
+    const userRoleLabel = computed(() => ({
+      admin: 'Administrador',
+      gestor: 'Gestor',
+      tecnico: 'Técnico',
+      operador: 'Operador',
+    }[me.value?.tipo_usuario] || 'Colaborador'));
+    const userRoleDetail = computed(() => {
+      const cargo = (me.value?.cargo || '').trim();
+      if (!cargo) return '';
+      return cargo.toLocaleLowerCase('pt-BR') === userRoleLabel.value.toLocaleLowerCase('pt-BR') ? '' : cargo;
+    });
     const viewTitle = computed(() => ({
       dashboard: 'Dashboard', equipamentos: 'Equipamentos', alertas: 'Histórico de alertas',
       ordens: 'Ordens de Serviço', telemetria: 'Telemetria', tendencias: 'Tendências',
       historico: 'Histórico de Manutenção', empresas: 'Empresas',
       usuarios: 'Usuários', localizacoes: 'Localizações',
-      perfil: 'Meu Perfil', prompts: 'Configurações de Prompts da IA'
+      perfil: 'Meu Perfil', prompts: 'Central de Prompts da IA'
     }[view.value] || ''));
 
     // ═══════════════════════════════════════════════
@@ -317,33 +331,24 @@ createApp({
     });
 
     const chartAlertNivel = computed(() => {
-      const counts = dashboardSummary.value?.alertas_24h
-        ? { ...dashboardSummary.value.alertas_24h }
-        : { critico: 0, medio: 0, baixo: 0 };
-      if (!dashboardSummary.value) {
-        dashAlerts.value.forEach(a => { if (counts[a.nivel] !== undefined) counts[a.nivel]++; });
-      }
-      const max = Math.max(counts.critico, counts.medio, counts.baixo, 1);
+      const total = dashboardSummary.value?.alertas_24h?.total ?? dashAlerts.value.length;
       return [
-        { label: 'Crítico', value: counts.critico, pct: (counts.critico / max) * 100, color: '#ff3b3b' },
-        { label: 'Médio', value: counts.medio, pct: (counts.medio / max) * 100, color: '#ffaa00' },
-        { label: 'Baixo', value: counts.baixo, pct: (counts.baixo / max) * 100, color: '#00d4aa' },
+        { label: 'Alertas', value: total, pct: total ? 100 : 0, color: '#ff3b3b' },
       ];
     });
 
     const chartOrdens = computed(() => {
       const counts = dashboardSummary.value?.resumo_ordens
         ? { ...dashboardSummary.value.resumo_ordens }
-        : { pendente: 0, andamento: 0, concluida: 0, cancelada: 0 };
+        : { aberta: 0, pendente: 0, concluida: 0 };
       if (!dashboardSummary.value) {
         lists.ordens.forEach(o => { if (counts[o.status] !== undefined) counts[o.status]++; });
       }
-      const max = Math.max(...Object.values(counts), 1);
+      const max = Math.max(counts.aberta || 0, counts.pendente || 0, counts.concluida || 0, 1);
       return [
-        { label: 'Pendente', value: counts.pendente, pct: (counts.pendente / max) * 100, color: '#4db8ff' },
-        { label: 'Andamento', value: counts.andamento, pct: (counts.andamento / max) * 100, color: '#ffaa00' },
-        { label: 'Concluída', value: counts.concluida, pct: (counts.concluida / max) * 100, color: '#00d4aa' },
-        { label: 'Cancelada', value: counts.cancelada, pct: (counts.cancelada / max) * 100, color: '#374455' },
+        { label: 'Aberta', value: counts.aberta || 0, pct: ((counts.aberta || 0) / max) * 100, color: '#ffaa00' },
+        { label: 'Pendente', value: counts.pendente || 0, pct: ((counts.pendente || 0) / max) * 100, color: '#4db8ff' },
+        { label: 'Concluída', value: counts.concluida || 0, pct: ((counts.concluida || 0) / max) * 100, color: '#00d4aa' },
       ];
     });
 
@@ -372,9 +377,9 @@ createApp({
         { label: 'Sem responsável', value: d?.ordens_sem_tecnico },
       ];
       if (isTecnico.value) return [
-        { label: 'Minhas pendentes', value: d?.minhas_pendentes, action: 'pendente' },
-        { label: 'Meus atendimentos', value: d?.minhas_em_andamento, action: 'andamento' },
-        { label: 'Disponíveis para assumir', value: d?.ordens_sem_tecnico, action: 'livres' },
+        { label: 'Minhas pendentes', value: d?.minhas_pendentes ?? d?.minhas_ordens, action: 'pendente' },
+        { label: 'Abertas (sem atribuição)', value: d?.ordens_sem_tecnico, action: 'aberta' },
+        { label: 'Em aberto (total)', value: d?.os_abertas, action: 'em_aberto' },
       ];
       return [
         { label: 'Alertas críticos ativos', value: d?.alertas_ativos?.critico, critical: true, action: 'alertas' },
@@ -396,8 +401,13 @@ createApp({
     }
     function togglePerformance(event) { performanceOpen.value = event.target.open; if (performanceOpen.value) fetchDashboard({ silent: true }); }
     function openDashboardOrders(scope = '') {
-      Object.assign(filters.ordens, { search: '', status: ['pendente', 'andamento'].includes(scope) ? scope : 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
-        responsavel_escopo: scope === 'livres' ? 'livres' : isTecnico.value ? 'minhas' : '', equipamento: dashEquipamento.value, setor: dashSetor.value, risco_seguranca: '' });
+      Object.assign(filters.ordens, {
+        search: '',
+        status: ['aberta', 'pendente'].includes(scope) ? scope : 'em_aberto',
+        prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
+        responsavel_escopo: scope === 'livres' ? 'livres' : (isTecnico.value && scope !== 'aberta' && scope !== 'em_aberto' ? 'minhas' : ''),
+        equipamento: dashEquipamento.value, setor: dashSetor.value, risco_seguranca: '',
+      });
       return navigate('ordens');
     }
     async function openDashboardOrder(order) {
@@ -1103,7 +1113,7 @@ createApp({
 
     const orderState = reactive({
       busy: false, error: '', count: 0, total: 0, triage: 0,
-      summary: { abertas: 0, sem_responsavel: 0, minhas: 0, risco_seguranca: 0, preditivas: 0, a_definir: 0 },
+      summary: { em_aberto: 0, abertas: 0, pendentes: 0, sem_responsavel: 0, minhas: 0, risco_seguranca: 0, preditivas: 0, a_definir: 0 },
     });
     const orderDetail = reactive({ open: false, id: null, order: null, busy: false, error: '' });
     const orderAnalysis = reactive({ busy: false, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
@@ -1150,9 +1160,9 @@ createApp({
     const orderExtraFilters = computed(() => [filters.ordens.origem_abertura, filters.ordens.tipo_os, filters.ordens.responsavel_escopo, filters.ordens.risco_seguranca].filter(Boolean).length);
     let orderDetailRequest = 0;
     let orderDetailTrigger = null;
-    const orderStatusLabel = status => ({ pendente: 'Pendente', andamento: 'Em andamento', concluida: 'Concluída', cancelada: 'Cancelada' }[status] || '—');
-    const orderTypeLabel = type => ({ preventiva: 'Preventiva', corretiva: 'Corretiva', preditiva: 'Preditiva' }[type] || '—');
-    const alertLevelLabel = level => ({ baixo: 'Baixo', medio: 'Médio', critico: 'Crítico' }[level] || 'Não registrado');
+    const orderStatusLabel = status => ({ aberta: 'Aberta', pendente: 'Pendente', concluida: 'Concluída' }[status] || '—');
+    const orderTypeLabel = type => ({ corretiva: 'Corretiva', preditiva: 'Preditiva' }[type] || '—');
+    const alertLevelLabel = level => ({ critico: 'Crítico' }[level] || 'Crítico');
     const urgencyLabel = level => ({ imediata: 'Atenção imediata', alta: 'Urgência alta', moderada: 'Urgência moderada', monitoramento: 'Monitoramento' }[level] || 'Avaliação operacional');
     const urgencyBadge = level => ({ imediata: 'badge-red', alta: 'badge-yellow', moderada: 'badge-blue', monitoramento: 'badge-green' }[level] || 'badge-gray');
     const probabilityLabel = prob => ({ alta: 'Alta', media: 'Média', baixa: 'Baixa' }[prob] || 'Média');
@@ -1193,19 +1203,16 @@ createApp({
         };
       }
       const raw = String(order.descricao || '').split(/\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*/i)[0].trim();
-      const causaCurta = order.tipo_os === 'preventiva'
-        ? 'Manutenção preventiva programada'
-        : order.tipo_os === 'preditiva'
-          ? 'Inspeção preditiva manual'
-          : 'Solicitação corretiva manual';
+      const causaCurta = order.tipo_os === 'preditiva'
+        ? 'Inspeção preditiva manual'
+        : 'Solicitação corretiva manual';
       return {
         origem: 'manual',
-        origem_label: order.tipo_os === 'preventiva' ? 'Manutenção preventiva' : order.tipo_os === 'preditiva' ? 'Inspeção preditiva' : 'Solicitação manual',
+        origem_label: order.tipo_os === 'preditiva' ? 'Inspeção preditiva' : 'Solicitação manual',
         modo_abertura: 'manual', modo_abertura_label: 'Manual',
         causa_curta: causaCurta, motivo_abertura: raw,
         resumo: raw, sensor_id: order.sensor_origem || null, sensor_nome: null, sensor_tipo: null,
         unidade_medida: '', valor_observado: null, limite_operacional: null, percentual_limite: null,
-        faixa_disparo_pct: null, limites_pct: null,
         ritmo_por_hora: null, direcao: null, previsao_limite_em: null, previsao_horas: null,
         nivel_inicial: null, nivel_maximo: null,
         total_ocorrencias: order.historico_alertas?.length || 0, alerta_ativo: false,
@@ -1216,13 +1223,10 @@ createApp({
     function orderMeter(diag) {
       if (!diag || diag.valor_observado == null || !diag.limite_operacional || diag.limite_operacional <= 0) return null;
       const pct = diag.percentual_limite != null ? Number(diag.percentual_limite) : Math.round((diag.valor_observado / diag.limite_operacional) * 1000) / 10;
-      const criticoPct = Number(diag.limites_pct?.critico ?? 100);
-      const medioPct = Number(diag.limites_pct?.medio ?? 80);
       let tone = 'ok';
-      if (diag.nivel_maximo === 'critico' || pct >= criticoPct) tone = 'danger';
-      else if (diag.nivel_maximo === 'medio' || pct >= medioPct) tone = 'warn';
-      else if (diag.origem === 'limite' || diag.origem === 'preditiva') tone = 'alert-low';
-      return { pct, width: Math.max(4, Math.min(100, pct)), tone, thresholds: diag.limites_pct || null };
+      if (pct >= 100 || diag.origem === 'limite') tone = 'danger';
+      else if (diag.origem === 'preditiva') tone = 'warn';
+      return { pct, width: Math.max(4, Math.min(100, pct)), tone };
     }
 
     function orderCauseSummary(order) {
@@ -1233,16 +1237,13 @@ createApp({
         ? 'preditiva'
         : diag.origem === 'limite'
           ? 'limite'
-          : (order.alerta_origem || diag.nivel_maximo || diag.nivel_inicial)
+          : order.alerta_origem
             ? 'alerta_manual'
-            : order.tipo_os === 'preventiva'
-              ? 'preventiva'
-              : 'manual';
+            : 'manual';
       const meta = {
         limite: { icon: '⚡', badgeLabel: 'Limite de sensor' },
         preditiva: { icon: '📈', badgeLabel: 'Tendência preditiva' },
         alerta_manual: { icon: '🔔', badgeLabel: 'Alerta manual' },
-        preventiva: { icon: '🗓', badgeLabel: 'Plano preventivo' },
         manual: { icon: '✋', badgeLabel: 'Abertura manual' },
       }[key];
       const modeLabel = diag.modo_abertura_label || (['limite', 'preditiva'].includes(diag.origem) ? 'Automática' : 'Manual');
@@ -1250,7 +1251,6 @@ createApp({
         limite: 'Limite operacional atingido',
         preditiva: 'Tendência preditiva detectada',
         alerta_manual: 'Alerta manual registrado',
-        preventiva: 'Manutenção preventiva programada',
         manual: 'Solicitação corretiva manual',
       }[key];
       const headline = diag.causa_curta || fallbackHeadline;
@@ -1346,10 +1346,11 @@ createApp({
 
     function applyOrderQuickFilter(preset) {
       Object.assign(filters.ordens, {
-        status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', responsavel_escopo: '', risco_seguranca: '',
+        status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', responsavel_escopo: '', risco_seguranca: '',
       });
-      if (preset === 'minhas') filters.ordens.responsavel_escopo = 'minhas';
-      else if (preset === 'livres') filters.ordens.responsavel_escopo = 'livres';
+      if (preset === 'abertas' || preset === 'livres') filters.ordens.status = 'aberta';
+      else if (preset === 'pendentes') filters.ordens.status = 'pendente';
+      else if (preset === 'minhas') filters.ordens.responsavel_escopo = 'minhas';
       else if (preset === 'a_definir') filters.ordens.prioridade = 'a_definir';
       else if (preset === 'risco') filters.ordens.risco_seguranca = 'true';
       else if (preset === 'preditivas') filters.ordens.tipo_os = 'preditiva';
@@ -1358,10 +1359,11 @@ createApp({
 
     function isOrderQuickFilterActive(preset) {
       const f = filters.ordens;
-      if (f.status !== 'abertas') return false;
-      if (preset === 'abertas') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'abertas' || preset === 'livres') return f.status === 'aberta' && !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'pendentes') return f.status === 'pendente' && !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (f.status !== 'em_aberto' && f.status !== 'abertas') return false;
+      if (preset === 'em_aberto') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
       if (preset === 'minhas') return f.responsavel_escopo === 'minhas' && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
-      if (preset === 'livres') return f.responsavel_escopo === 'livres' && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
       if (preset === 'a_definir') return f.prioridade === 'a_definir' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
       if (preset === 'risco') return f.risco_seguranca === 'true';
       if (preset === 'preditivas') return f.tipo_os === 'preditiva' && !f.risco_seguranca;
@@ -1435,7 +1437,7 @@ createApp({
       for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os', 'origem_abertura', 'risco_seguranca']) {
         if (filters.ordens[key]) p.set(key, String(filters.ordens[key]));
       }
-      if (filters.ordens.status === 'abertas') p.set('abertas', 'true');
+      if (filters.ordens.status === 'em_aberto' || filters.ordens.status === 'abertas') p.set('abertas', 'true');
       else if (filters.ordens.status) p.set('status', filters.ordens.status);
       if (globalEmpresa.value) p.set('equipamento__empresa', globalEmpresa.value);
       return p;
@@ -1461,7 +1463,7 @@ createApp({
     }
     function selectOrderPriority(value) { filters.ordens.prioridade = value; return fetchOrdens(); }
     function clearOrderFilters() {
-      Object.assign(filters.ordens, { search: '', status: 'abertas', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
+      Object.assign(filters.ordens, { search: '', status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
         responsavel_escopo: '', equipamento: '', setor: '', risco_seguranca: '' });
       return fetchOrdens();
     }
@@ -2022,14 +2024,7 @@ createApp({
       if (!sensor || sensor.limite_alerta == null) return null;
       const limit = Number(sensor.limite_alerta);
       if (!Number.isFinite(limit) || limit <= 0) return null;
-      const lowPct = sensor.limite_alerta_baixo_pct ?? 70;
-      const medPct = sensor.limite_alerta_medio_pct ?? 85;
-      const critPct = sensor.limite_alerta_critico_pct ?? 100;
-      const roundVal = p => Math.round((limit * p / 100) * 100) / 100;
-      return {
-        lowPct, medPct, critPct,
-        lowVal: roundVal(lowPct), medVal: roundVal(medPct), critVal: roundVal(critPct),
-      };
+      return { limit, unit: sensor.unidade_medida || '' };
     }
     function telemetryReadingStatus(row) {
       const sensor = telemetrySensorMap.value.get(Number(row?.sensor));
@@ -2037,12 +2032,15 @@ createApp({
       const val = Number(row?.valor);
       if (!sensor || !Number.isFinite(limit) || limit <= 0 || row?.valor == null || !Number.isFinite(val)) return null;
       const pct = Math.round((val / limit) * 1000) / 10;
-      const low = sensor.limite_alerta_baixo_pct ?? 70;
-      const med = sensor.limite_alerta_medio_pct ?? 85;
-      const crit = sensor.limite_alerta_critico_pct ?? 100;
-      const tone = pct >= crit ? 'danger' : pct >= med ? 'warn' : pct >= low ? 'alert-low' : 'ok';
-      const label = pct >= crit ? 'Crítico' : pct >= med ? 'Médio' : pct >= low ? 'Baixo' : 'Normal';
-      return { pct, width: Math.min(100, Math.max(0, pct)), tone, label, limit, sensorTipo: sensor.tipo };
+      const exceeded = val >= limit;
+      return {
+        pct,
+        width: Math.min(100, Math.max(0, pct)),
+        tone: exceeded ? 'danger' : 'ok',
+        label: exceeded ? 'Acima do limite' : 'Normal',
+        limit,
+        sensorTipo: sensor.tipo,
+      };
     }
     async function fetchTrends() {
       const request = ++trendPageRequest;
@@ -2176,11 +2174,20 @@ createApp({
     }
 
     const osPrompt = reactive({ busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
+    const promptCenter = reactive({ activeTab: 'analise_os', selectedKey: '', showOriginal: false, busy: false, saving: false, error: '' });
     const promptCompanyId = computed(() => isAdmin.value ? globalEmpresa.value : me.value?.empresa);
+    const promptScopeLabel = computed(() => {
+      if (promptCompanyId.value) return 'Empresa: ' + empresaNome(promptCompanyId.value);
+      return isAdmin.value ? 'Escopo: Padrão Global' : 'Sem empresa vinculada';
+    });
     let osPromptRequest = 0;
+    let promptListRequest = 0;
     function clearOsPrompt() {
       ++osPromptRequest;
+      ++promptListRequest;
       Object.assign(osPrompt, { busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
+      Object.assign(promptCenter, { busy: false, saving: false, error: '' });
+      lists.prompts = [];
     }
     const osPromptPresets = [
       { label: 'Segurança & LOTO', text: '- Sempre destaque procedimentos de bloqueio e etiquetagem (LOTO) e EPIs obrigatórios antes de qualquer inspeção física.' },
@@ -2196,6 +2203,53 @@ createApp({
     }
     const osPromptDirty = computed(() => osPrompt.loaded && osPrompt.edit_text.trim() !== (osPrompt.is_customized ? osPrompt.saved_text : osPrompt.original_text).trim());
 
+    const promptTabs = computed(() => {
+      const byCat = cat => (lists.prompts || []).filter(p => p.categoria === cat);
+      const countCust = arr => arr.filter(p => p.is_customized).length;
+      return [
+        { id: 'analise_os', icon: '✦', label: 'Análise de O.S.', customized: osPrompt.is_customized ? 1 : 0 },
+        { id: 'operacao', icon: '💬', label: 'Chat & Operação', customized: countCust(byCat('operacao')) },
+        { id: 'preditiva_financeiro', icon: '📈', label: 'Preditiva & Custos', customized: countCust(byCat('preditiva_financeiro')) },
+        { id: 'perfis', icon: '👤', label: 'Perfis da IA', customized: countCust(byCat('perfis')) },
+      ];
+    });
+    const customizedPromptsCount = computed(() =>
+      (osPrompt.is_customized ? 1 : 0) + (lists.prompts || []).filter(p => p.is_customized).length
+    );
+    const activeTabPrompts = computed(() =>
+      (lists.prompts || []).filter(p => p.categoria === promptCenter.activeTab)
+    );
+    const activePromptItem = computed(() => {
+      const items = activeTabPrompts.value;
+      if (!items.length) return null;
+      return items.find(p => p.key === promptCenter.selectedKey) || items[0];
+    });
+    function promptIsDirty(prompt) {
+      if (!prompt) return false;
+      const baseline = (prompt.is_customized ? prompt.custom_text : prompt.original_text) || '';
+      return (prompt.edit_text || '').trim() !== baseline.trim();
+    }
+    function selectPromptTab(tabId) {
+      promptCenter.activeTab = tabId;
+      promptCenter.showOriginal = false;
+      const items = (lists.prompts || []).filter(p => p.categoria === tabId);
+      promptCenter.selectedKey = items[0]?.key || '';
+    }
+    function selectPromptItem(key) {
+      promptCenter.selectedKey = key;
+      promptCenter.showOriginal = false;
+    }
+    function applyPromptExample(prompt, exampleText) {
+      if (!prompt || promptCenter.saving) return;
+      prompt.edit_text = exampleText;
+    }
+    function insertPromptVariable(prompt, token) {
+      if (!prompt || promptCenter.saving) return;
+      const current = prompt.edit_text || '';
+      if (current.includes(token)) return;
+      prompt.edit_text = current ? `${current}\n${token}` : token;
+    }
+
     function applyOsPrompt(data) {
       Object.assign(osPrompt, {
         loaded: true,
@@ -2206,18 +2260,45 @@ createApp({
         updated_at: data.updated_at || null,
       });
     }
+    async function fetchLegacyPrompts() {
+      if (!isAdminOrGestor.value) return;
+      if (!isAdmin.value && !promptCompanyId.value) return;
+      const request = ++promptListRequest, company = promptCompanyId.value || '', actor = me.value?.id;
+      const current = () => request === promptListRequest && (promptCompanyId.value || '') === company && actor === me.value?.id;
+      promptCenter.busy = true; promptCenter.error = '';
+      try {
+        const suffix = company ? '?empresa=' + company : '';
+        const data = await api('/api/gemini/prompts/' + suffix);
+        if (current() && Array.isArray(data)) {
+          lists.prompts = data.map(p => ({ ...p, edit_text: p.custom_text || p.original_text }));
+          if (promptCenter.activeTab !== 'analise_os' && !activeTabPrompts.value.some(p => p.key === promptCenter.selectedKey)) {
+            promptCenter.selectedKey = activeTabPrompts.value[0]?.key || '';
+          }
+        }
+      } catch {
+        if (current()) promptCenter.error = 'Não foi possível carregar os prompts da IA. Tente novamente.';
+      } finally {
+        if (current()) promptCenter.busy = false;
+      }
+    }
     async function fetchPrompts() {
       clearOsPrompt();
-      if (!isAdminOrGestor.value || !promptCompanyId.value) return;
-      const request = osPromptRequest, company = promptCompanyId.value, actor = me.value?.id;
-      const current = () => request === osPromptRequest && company === promptCompanyId.value && actor === me.value?.id;
-      osPrompt.busy = true;
-      try {
-        const data = await api('/api/gemini/prompts/analise-os/?empresa=' + company);
-        if (current() && data) applyOsPrompt(data);
-      } catch {
-        if (current()) osPrompt.error = 'Não foi possível carregar as instruções. Tente novamente.';
-      } finally { if (current()) osPrompt.busy = false; }
+      if (!isAdminOrGestor.value) return;
+      const tasks = [fetchLegacyPrompts()];
+      if (promptCompanyId.value) {
+        const request = osPromptRequest, company = promptCompanyId.value, actor = me.value?.id;
+        const current = () => request === osPromptRequest && company === promptCompanyId.value && actor === me.value?.id;
+        osPrompt.busy = true;
+        tasks.push((async () => {
+          try {
+            const data = await api('/api/gemini/prompts/analise-os/?empresa=' + company);
+            if (current() && data) applyOsPrompt(data);
+          } catch {
+            if (current()) osPrompt.error = 'Não foi possível carregar as instruções. Tente novamente.';
+          } finally { if (current()) osPrompt.busy = false; }
+        })());
+      }
+      await Promise.all(tasks);
     }
     async function saveOsPrompt(restore = false) {
       if (!isAdminOrGestor.value || !promptCompanyId.value || !osPrompt.loaded || osPrompt.busy || osPrompt.saving) return;
@@ -2235,37 +2316,40 @@ createApp({
         if (current()) osPrompt.error = parseDjangoErrors(error.fieldErrors).custom_text || error.fieldErrors?.detail || 'Não foi possível salvar as instruções. Tente novamente.';
       } finally { if (current()) osPrompt.saving = false; }
     }
-    async function fetchLegacyPrompts() {
-      if (!isAdmin.value) return;
-      const actor = me.value?.id;
-      try {
-        const data = await api('/api/gemini/prompts/');
-        if (isAdmin.value && me.value?.id === actor && data) lists.prompts = data.map(p => ({ ...p, edit_text: p.custom_text || p.original_text }));
-      } catch { if (isAdmin.value && me.value?.id === actor) toast('Não foi possível carregar os outros prompts.', 'error'); }
-    }
-    function loadOtherPrompts(event) { if (event.target.open) fetchLegacyPrompts(); }
+    function loadOtherPrompts(event) { if (event?.target?.open) fetchLegacyPrompts(); }
 
     async function savePrompt(promptId, customText) {
+      if (!isAdminOrGestor.value || promptCenter.saving) return;
+      const item = (lists.prompts || []).find(p => p.id === promptId);
+      const trimmed = (customText || '').trim();
+      const payloadText = item && trimmed === (item.original_text || '').trim() ? '' : trimmed;
+      promptCenter.saving = true;
       try {
         await api(`/api/gemini/prompts/${promptId}/`, {
           method: 'PATCH',
-          body: JSON.stringify({ custom_text: customText })
+          body: JSON.stringify({ custom_text: payloadText })
         });
         toast('Prompt salvo com sucesso!', 'success');
         await fetchLegacyPrompts();
       } catch (e) {
         toast('Erro ao salvar prompt', 'error');
+      } finally {
+        promptCenter.saving = false;
       }
     }
 
     async function resetPrompt(promptId) {
-      if (!confirm('Tem certeza que deseja restaurar o prompt original?')) return;
+      if (!isAdminOrGestor.value || promptCenter.saving) return;
+      if (!confirm('Restaurar este prompt para o padrão de fábrica?')) return;
+      promptCenter.saving = true;
       try {
         await api(`/api/gemini/prompts/${promptId}/reset/`, { method: 'POST' });
-        toast('Prompt restaurado para o original!', 'success');
+        toast('Prompt restaurado para o padrão!', 'success');
         await fetchLegacyPrompts();
       } catch (e) {
         toast('Erro ao restaurar prompt', 'error');
+      } finally {
+        promptCenter.saving = false;
       }
     }
 
@@ -2344,11 +2428,11 @@ createApp({
 
       ordem: {
         title: 'Ordem de Serviço', endpoint: '/api/ordens-servico/',
-        defaults: { titulo: '', tipo_os: 'preventiva', gravidade_condicao: 'ausente', risco_seguranca: false, status: 'pendente', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
+        defaults: { titulo: '', tipo_os: 'corretiva', gravidade_condicao: 'ausente', risco_seguranca: false, status: 'aberta', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
       },
       encerrar_os: {
         title: 'Encerrar O.S.', endpoint: '/api/ordens-servico/',
-        defaults: { titulo: '', tipo_os: 'preventiva', status: 'concluida', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
+        defaults: { titulo: '', tipo_os: 'corretiva', status: 'concluida', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
       },
 
       empresa: {
@@ -2360,9 +2444,6 @@ createApp({
         defaults: {
           nome: '', tipo: '', unidade_medida: '', equipamento: null, empresa: null, ativo: true,
           limite_alerta: null,
-          limite_alerta_baixo_pct: 70.0,
-          limite_alerta_medio_pct: 85.0,
-          limite_alerta_critico_pct: 100.0,
         }
       },
       leitura: {
@@ -2469,14 +2550,15 @@ createApp({
 
         // Garante valores válidos para campos choice da OS
         if (!isOperador.value && (modal.type === 'ordem' || modal.type === 'encerrar_os')) {
-          if (payload.status === 'concluida' && !payload.responsavel && me.value?.id) {
+          const statusValidos = ['aberta', 'pendente', 'concluida'];
+          const tiposValidos = ['corretiva', 'preditiva'];
+          for (const key of ['prioridade', 'prioridade_automatica', 'prioridade_manual', 'prioridade_origem', 'prioridade_herdada_conhecida', 'justificativa_prioridade', 'criticidade_na_abertura', 'justificativa_criticidade_na_abertura', 'criterios_criticidade_na_abertura']) delete payload[key];
+          if (!statusValidos.includes(payload.status)) payload.status = payload.responsavel ? 'pendente' : 'aberta';
+          if (payload.status === 'aberta') payload.responsavel = null;
+          else if ((payload.status === 'pendente' || payload.status === 'concluida') && !payload.responsavel && me.value?.id) {
             payload.responsavel = me.value.id;
           }
-          const statusValidos = ['pendente', 'andamento', 'concluida', 'cancelada'];
-          const tiposValidos = ['preventiva', 'corretiva', 'preditiva'];
-          for (const key of ['prioridade', 'prioridade_automatica', 'prioridade_manual', 'prioridade_origem', 'prioridade_herdada_conhecida', 'justificativa_prioridade', 'criticidade_na_abertura', 'justificativa_criticidade_na_abertura', 'criterios_criticidade_na_abertura']) delete payload[key];
-          if (!statusValidos.includes(payload.status)) payload.status = 'pendente';
-          if (!tiposValidos.includes(payload.tipo_os)) payload.tipo_os = 'preventiva';
+          if (!tiposValidos.includes(payload.tipo_os)) payload.tipo_os = 'corretiva';
         }
 
         // Se for encerrar O.S., mesclar o relato do técnico na descrição
@@ -2544,17 +2626,16 @@ createApp({
     async function assumirOS(o) {
       if (!me.value?.id) return;
       if (o._assumindo) return;
-      if (!confirm('Deseja assumir esta Ordem de Serviço?')) return;
       o._assumindo = true;
-      const payload = { responsavel: me.value.id };
-      if (o.status === 'pendente') payload.status = 'andamento';
+      const payload = { responsavel: me.value.id, status: 'pendente' };
       try {
         const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify(payload) });
-        toast('O.S. assumida com sucesso!', 'success');
+        toast(`O.S. #${o.id} assumida (status: Pendente).`, 'success');
         o.responsavel = me.value.id;
-        if (payload.status) o.status = payload.status;
-        o.responsavel_nome = me.value.first_name || me.value.username || 'Você';
+        o.status = 'pendente';
+        o.responsavel_nome = userDisplayName.value || me.value.username || 'Você';
         syncOrderDetails(saved || o);
+        if (view.value === 'ordens') fetchOrdens();
       } catch(e) {
         toast('Erro ao assumir O.S.', 'error');
         return;
@@ -2571,20 +2652,20 @@ createApp({
       }
     }
 
-    async function iniciarAtendimento(o) {
+    async function liberarOS(o) {
       if (!me.value?.id) return;
       if (o._assumindo) return;
       o._assumindo = true;
-      const payload = { responsavel: me.value.id, status: 'andamento' };
       try {
-        const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify(payload) });
-        toast('Atendimento iniciado!', 'success');
-        o.responsavel = me.value.id;
-        o.status = 'andamento';
+        const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify({ responsavel: null, status: 'aberta' }) });
+        toast(`O.S. #${o.id} liberada para Aberta (sem atribuição).`, 'success');
+        o.responsavel = null;
+        o.responsavel_nome = null;
+        o.status = 'aberta';
         syncOrderDetails(saved || o);
+        if (view.value === 'ordens') fetchOrdens();
       } catch(e) {
-        toast('Erro ao iniciar atendimento.', 'error');
-        return;
+        toast('Erro ao liberar O.S. para Aberta.', 'error');
       } finally {
         o._assumindo = false;
       }
@@ -2871,7 +2952,7 @@ createApp({
     function statusBadge(s) { return { ativo: 'badge-blue', resolvido: 'badge-green', ignorado: 'badge-gray' }[s] || 'badge-gray'; }
     function eqStatusBadge(s) { return { ativo: 'badge-green', manutencao: 'badge-yellow', inativo: 'badge-gray' }[s] || 'badge-gray'; }
     function eqStatusLabel(s) { return { ativo: 'Ativo', manutencao: 'Em manutenção', inativo: 'Inativo' }[s] || 'Sem status'; }
-    function ordemStatusBadge(s) { return { pendente: 'badge-blue', andamento: 'badge-yellow', concluida: 'badge-green', cancelada: 'badge-gray' }[s] || 'badge-gray'; }
+    function ordemStatusBadge(s) { return { aberta: 'badge-yellow', pendente: 'badge-blue', concluida: 'badge-green' }[s] || 'badge-gray'; }
 
     // AJUSTE: Classes baseadas nas novas prioridades do Django
     function prioridadeBadge(p) { return { A: 'badge-red', B: 'badge-yellow', C: 'badge-green', critica: 'badge-red', alta: 'badge-orange', media: 'badge-yellow', baixa: 'badge-green' }[p] || 'badge-gray'; }
@@ -3097,20 +3178,12 @@ createApp({
     }
 
     function computeSensorThresholds(sensor) {
-      if (!sensor) return null;
-      const limit = parseFloat(sensor.limite_alerta) || 0;
-      const lowPct = sensor.limite_alerta_baixo_pct !== undefined && sensor.limite_alerta_baixo_pct !== null ? parseFloat(sensor.limite_alerta_baixo_pct) : 70;
-      const medPct = sensor.limite_alerta_medio_pct !== undefined && sensor.limite_alerta_medio_pct !== null ? parseFloat(sensor.limite_alerta_medio_pct) : 85;
-      const critPct = sensor.limite_alerta_critico_pct !== undefined && sensor.limite_alerta_critico_pct !== null ? parseFloat(sensor.limite_alerta_critico_pct) : 100;
+      if (!sensor || sensor.limite_alerta == null) return null;
+      const limit = parseFloat(sensor.limite_alerta);
+      if (!Number.isFinite(limit) || limit <= 0) return null;
       return {
         limit,
         unit: sensor.unidade_medida || '',
-        lowPct,
-        medPct,
-        critPct,
-        lowValue: limit ? (limit * lowPct / 100).toFixed(2) : '—',
-        medValue: limit ? (limit * medPct / 100).toFixed(2) : '—',
-        critValue: limit ? (limit * critPct / 100).toFixed(2) : '—',
       };
     }
 
@@ -3120,14 +3193,10 @@ createApp({
 
     const sensorModalThresholds = computed(() => {
       if (modal.type !== 'sensor') return null;
-      const sensor = {
+      return computeSensorThresholds({
         limite_alerta: fd.limite_alerta,
-        limite_alerta_baixo_pct: fd.limite_alerta_baixo_pct,
-        limite_alerta_medio_pct: fd.limite_alerta_medio_pct,
-        limite_alerta_critico_pct: fd.limite_alerta_critico_pct,
         unidade_medida: fd.unidade_medida,
-      };
-      return computeSensorThresholds(sensor);
+      });
     });
 
     function onGlobalEmpresaChange() {
@@ -3347,8 +3416,8 @@ createApp({
         promptText = 'Analise as detecções críticas recentes e suas leituras. Quais verificações e atendimentos nas O.S. vinculadas são recomendados?';
       } else if (type === 'O Que Fazer') {
         promptText = 'O que devo fazer com as ordens de serviço pendentes e como priorizá-las em campo?';
-      } else if (type === 'Sugerir Preventivas') {
-        promptText = 'Com base nos sensores de telemetria e ordens abertas, quais manutenções preventivas você sugere realizar?';
+      } else if (type === 'Inspeções Preditivas') {
+        promptText = 'Com base nas tendências dos sensores de telemetria e ordens abertas, quais inspeções preditivas você sugere priorizar?';
       }
       // Gestor
       else if (type === 'Status Empresa') {
@@ -3460,7 +3529,9 @@ createApp({
       sensorTipoIcon, telemetrySensorMap, telemetryActiveSensorCount, telemetryAdvancedFilterCount, telemetryActiveFilterCount,
       telemetrySensorThresholdsSummary, telemetryReadingStatus,
       orderAnalysis, analyzeOrder, toggleAnalysisStep, copyOrderAnalysis,
-      osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, saveOsPrompt, loadOtherPrompts,
+      osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, promptScopeLabel, saveOsPrompt, loadOtherPrompts,
+      promptCenter, promptTabs, customizedPromptsCount, activeTabPrompts, activePromptItem, promptIsDirty,
+      selectPromptTab, selectPromptItem, applyPromptExample, insertPromptVariable,
       orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters,
       urgencyLabel, urgencyBadge, probabilityLabel, probabilityBadge, actionTypeLabel, actionTypeBadge,
       orderDiagnosis, orderMeter, orderCauseSummary, orderProblemPreview, fmtRelativeAge, fmtShortDate, fmtCurrency,
@@ -3477,7 +3548,7 @@ createApp({
       modal, fd, formErrors, globalEmpresa,
       alertHistory, alertSensors, alertEvidence, alertReadings, alertThresholds, alertChart, enterAlertHistory,
       openAlertaDetails, closeAlertaDetails, openAlertaOS, openAlertaSensor, showEquipmentAlerts,
-      isAdmin, isAdminOrGestor, isTecnico, isOperador, userInitial, viewTitle, osSemTecnicoCount,
+      isAdmin, isAdminOrGestor, isTecnico, isOperador, userInitial, userDisplayName, userRoleLabel, userRoleDetail, viewTitle, osSemTecnicoCount,
       doLogin, logout, navigate, debouncedFetch,
       telemetry, telemetrySensors, telemetryCount, telemetryRows, trendSummary, trendChart, trendPage, trendCount, trendRows, trendEquipments, trendSensors,
       selectedTrend, selectedTrendChart, buildTrendChart, setTrendTimePreset,
@@ -3493,7 +3564,7 @@ createApp({
       clearTelemetryFilters, changeTelemetryPage, enterTelemetry,
       fetchEquipamentos, fetchAlertas, fetchOrdens, fetchTelemetria,
       fetchHistorico, fetchEmpresas, fetchUsuarios, fetchLocalizacoes, fetchPrompts, fetchPage, fetchDashboard,
-      openModal, editItem, saveItem, deleteItem, exportData, assumirOS, iniciarAtendimento, openEncerrarOS,
+      openModal, editItem, saveItem, deleteItem, exportData, assumirOS, liberarOS, openEncerrarOS,
       formatNumber, fmtDate, nivelBadge, nivelColor, statusBadge, eqStatusBadge,
       ordemStatusBadge, prioridadeBadge, prioridadeIcon, prioridadeLabel,
       eqNome, getEquipamentoInfo, osTitulo, osEquipNome, eqEmpresaNome, empresaNome, sensorNome, locSetor, custoTotal, countSensores, usuarioNome,

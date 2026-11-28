@@ -107,9 +107,11 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         empresa_param = request.query_params.get('equipamento__empresa') or request.query_params.get('empresa')
         if empresa_param and str(empresa_param).isdigit():
             base_fila = base_fila.filter(equipamento__empresa_id=int(empresa_param))
-        abertas_visiveis = base_fila.filter(status__in=['pendente', 'andamento'])
+        abertas_visiveis = base_fila.filter(status__in=['aberta', 'pendente'])
         response.data['resumo_fila'] = {
-            'abertas': abertas_visiveis.count(),
+            'em_aberto': abertas_visiveis.count(),
+            'abertas': abertas_visiveis.filter(status='aberta').count(),
+            'pendentes': abertas_visiveis.filter(status='pendente').count(),
             'sem_responsavel': abertas_visiveis.filter(responsavel__isnull=True).count(),
             'minhas': abertas_visiveis.filter(responsavel=request.user).count(),
             'risco_seguranca': abertas_visiveis.filter(risco_seguranca=True).count(),
@@ -146,7 +148,9 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         validated = serializer.validated_data
         status = validated.get('status')
         responsavel = validated.get('responsavel')
-        if status == 'concluida' and responsavel is None:
+        if status == 'aberta' and not responsavel:
+            serializer.save(responsavel=None)
+        elif status in ('pendente', 'concluida') and responsavel is None:
             serializer.save(responsavel=self.request.user)
         else:
             serializer.save()
@@ -159,7 +163,9 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         validated = serializer.validated_data
         status = validated.get('status', serializer.instance.status)
         responsavel = validated.get('responsavel', serializer.instance.responsavel)
-        if status == 'concluida' and responsavel is None:
+        if validated.get('status') == 'aberta' and validated.get('responsavel') is None:
+            serializer.save(responsavel=None)
+        elif status in ('pendente', 'concluida') and responsavel is None:
             serializer.save(responsavel=self.request.user)
         else:
             serializer.save()

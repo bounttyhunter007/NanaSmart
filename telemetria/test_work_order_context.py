@@ -43,14 +43,15 @@ class PredictiveAttendanceTests(APITestCase):
         result = self.summary()
         self.assertEqual(result['open_count'], 1)
         self.assertEqual(result['primary_order']['id'], order.pk)
-        self.assertEqual(result['primary_order']['status'], 'pendente')
-        order.status = 'andamento'
+        self.assertEqual(result['primary_order']['status'], 'aberta')
+        order.responsavel = self.technician
+        order.status = 'pendente'
         order.save()
-        self.assertEqual(self.summary()['primary_order']['status'], 'andamento')
+        self.assertEqual(self.summary()['primary_order']['status'], 'pendente')
 
     def test_multiple_open_orders_are_counted_and_latest_open_precedes_recent_closed(self):
         self.order(data_abertura=timezone.now() - timedelta(days=3))
-        latest_open = self.order('andamento', data_abertura=timezone.now() - timedelta(days=2))
+        latest_open = self.order('pendente', responsavel=self.technician, data_abertura=timezone.now() - timedelta(days=2))
         self.order('concluida')
         result = self.summary()
         self.assertEqual(result['total'], 3)
@@ -59,11 +60,11 @@ class PredictiveAttendanceTests(APITestCase):
 
     def test_latest_closed_is_returned_without_open_orders(self):
         self.order('concluida', data_abertura=timezone.now() - timedelta(days=1))
-        latest = self.order('cancelada')
+        latest = self.order('concluida')
         result = self.summary()
         self.assertEqual(result['open_count'], 0)
         self.assertEqual(result['primary_order']['id'], latest.pk)
-        self.assertEqual(result['primary_order']['status'], 'cancelada')
+        self.assertEqual(result['primary_order']['status'], 'concluida')
 
     def test_corrective_orders_and_other_sensors_do_not_count(self):
         other = self.make_sensor('Outro mancal')

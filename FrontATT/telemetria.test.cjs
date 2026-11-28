@@ -64,7 +64,7 @@ test('operador abre O.S. com campos básicos e mantém o atendimento fora do for
     if (url.includes('/ordens-servico/')) {
       assert.equal(options.method, 'POST');
       sent = JSON.parse(options.body);
-      return { id: 42, status: 'pendente', prioridade: 'B' };
+      return { id: 42, status: 'aberta', prioridade: 'B' };
     }
     return { results: [{ id: 1, nome: 'Motor', empresa: 1 }], next: null };
   });
@@ -363,7 +363,7 @@ test('os dois tempos são independentes e percentuais são convertidos ao salvar
 test('filtro de O.S. distingue atendimento aberto, histórico encerrado e ausência de ordens', async () => {
   const rows = [anomaly(1), anomaly(2), anomaly(3)];
   rows[0].is_anomalous = false; // Uma O.S. não desaparece ao normalizar a tendência.
-  rows[0].predictive_orders_summary = {total:2, open_count:1, primary_order:{id:10,status:'andamento'}};
+  rows[0].predictive_orders_summary = {total:2, open_count:1, primary_order:{id:10,status:'pendente'}};
   rows[1].predictive_orders_summary = {total:1, open_count:0, primary_order:{id:20,status:'concluida'}};
   rows[2].predictive_orders_summary = {total:0, open_count:0, primary_order:null};
   const {app, urls} = fixture(() => rows);
@@ -390,23 +390,23 @@ test('histórico carrega sob demanda e ignora resposta de outro sensor', async (
   assert.equal(query.get('sensor_origem'),'1'); assert.equal(query.get('historico_preditivo'),null);
   assert.equal(query.get('limit'),'10');
   app.openTrendDetail(app.trendPage.rows[1]);
-  release({count:1,results:[{id:80,status:'andamento'}]});await pending;
+  release({count:1,results:[{id:80,status:'pendente'}]});await pending;
   assert.equal(app.trendOrders.rows.length,0); assert.equal(app.trendOrders.busy,false);
   assert.equal(app.trendHistory.open,false);
 });
 
-test('iniciar atendimento atualiza o status resumido sem aguardar os 30 segundos', async () => {
-  let status='pendente';
+test('assumir O.S. atualiza o status resumido sem aguardar os 30 segundos', async () => {
+  let status='aberta';
   const row=anomaly(1);
   const {app}=fixture((url,options)=>{
-    if(options.method==='PATCH'){ status='andamento';return {id:10,status,responsavel:7}; }
+    if(options.method==='PATCH'){ status='pendente';return {id:10,status,responsavel:7}; }
     return [{...row,predictive_orders_summary:{total:1,open_count:1,primary_order:{id:10,status}}}];
   });
   app.me.value={id:7};app.view.value='tendencias';
   await app.fetchTrends();
-  await app.iniciarAtendimento({id:10,status:'pendente'});
+  await app.assumirOS({id:10,status:'aberta'});
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(app.selectedTrend.value.predictive_orders_summary.primary_order.status,'andamento');
+  assert.equal(app.selectedTrend.value.predictive_orders_summary.primary_order.status,'pendente');
 });
 test('perfil rápido prepara configuração de um minuto sem salvar nem mudar a global', () => {
   const { app, urls } = fixture(() => []);
@@ -465,16 +465,16 @@ test('renovação normal de token não perde a demonstração criada', async () 
   assert.equal(app.trendPage.sensor, 1);
 });
 test('histórico envia os mesmos filtros, preserva gravidade ordenada pelo servidor e pagina', async () => {
-  const rows = [{ id: 8, nivel: 'critico' }, { id: 7, nivel: 'medio' }];
+  const rows = [{ id: 8, nivel: 'critico' }, { id: 7, nivel: 'critico' }];
   const { app, urls } = fixture(url => url.includes('offset=2')
     ? { count: 3, results: [{ id: 6 }], previous: '/api/alertas/?offset=0' }
     : { count: 3, results: rows, next: '/api/alertas/?offset=2&sensor=4' });
   app.globalEmpresa.value = '2';
-  Object.assign(app.filters.alertas, { search: 'motor', nivel: 'baixo', origem: 'limite', equipamento: 3,
+  Object.assign(app.filters.alertas, { search: 'motor', origem: 'limite', equipamento: 3,
     sensor: 4, from: '2026-11-05T09:00', to: '2026-11-06T09:00' });
   await app.fetchAlertas();
   const query = new URL(urls[0]).searchParams;
-  for (const [key, value] of Object.entries({ search: 'motor', nivel: 'baixo', origem: 'limite', equipamento: '3', sensor: '4', equipamento__empresa: '2' }))
+  for (const [key, value] of Object.entries({ search: 'motor', origem: 'limite', equipamento: '3', sensor: '4', equipamento__empresa: '2' }))
     assert.equal(query.get(key), value);
   assert.equal(query.get('data_de'), new Date('2026-11-05T09:00').toISOString());
   assert.equal(query.get('data_ate'), new Date('2026-11-06T09:00').toISOString());
@@ -521,12 +521,11 @@ test('gráfico da detecção preserva intervalos reais e os limites configurados
   const start = new Date('2026-11-06T09:00:00Z').getTime();
   const readings = [0, 1, 10].map((minutes, index) => ({ valor: 60 + index * 5,
     timestamp: new Date(start + minutes * 60000).toISOString() }));
-  const { app } = fixture(() => ({ id: 1, dados_deteccao: { leituras: readings, limite_operacional: 100,
-    analise: { limites_pct: { baixo: 70, medio: 85, critico: 100 } } } }));
+  const { app } = fixture(() => ({ id: 1, dados_deteccao: { leituras: readings, limite_operacional: 100 } }));
   await app.openAlertaDetails({ id: 1 });
   assert.deepEqual(Array.from(app.alertChart.value.dots, point => point.x), [0, 64, 640]);
   assert.equal(app.alertChart.value.highValue, 100);
-  assert.deepEqual(Array.from(app.alertChart.value.thresholds, row => row.value), [70, 85, 100]);
+  assert.deepEqual(Array.from(app.alertChart.value.thresholds, row => row.value), [100]);
   assert.ok(app.alertChart.value.thresholds.every(row => row.y >= 0 && row.y <= 180));
 });
 
@@ -574,8 +573,8 @@ test('atalho do alerta abre o sensor correto e mantém filtros independentes do 
 test('dashboard conta ocorrências das últimas 24h além dos seis registros exibidos', async () => {
   const { app, urls } = fixture(url => {
     if (url.includes('/dashboards/resumo/')) return { resumo_status: { total: 1 },
-      alertas_ativos: { total: 123 }, alertas_24h: { total: 40, baixo: 30, medio: 8, critico: 2 },
-      alertas_recentes: [{ id: 10, nivel: 'baixo' }], detalhes_equipamentos: [] };
+      alertas_ativos: { total: 123 }, alertas_24h: { total: 40, critico: 40 },
+      alertas_recentes: [{ id: 10, nivel: 'critico' }], detalhes_equipamentos: [] };
     return { count: 0, results: [] };
   });
   app.me.value = { tipo_usuario: 'gestor' };
@@ -583,7 +582,7 @@ test('dashboard conta ocorrências das últimas 24h além dos seis registros exi
   assert.equal(app.alertCount.value, 40);
   assert.equal(app.kpis.value.alertas_24h, 40);
   assert.equal(app.dashAlerts.value.length, 1);
-  assert.equal(app.chartAlertNivel.value.find(row => row.label === 'Baixo').pct, 100);
+  assert.equal(app.dashAlerts.value[0].nivel, 'critico');
   const alerts = urls.filter(url => url.includes('/api/alertas/?'));
   assert.equal(alerts.length, 0); // Contagem e lista usam o mesmo resumo completo do servidor.
 });
@@ -634,7 +633,7 @@ test('atalhos de ordens mantêm abertas e responsável na consulta, inclusive co
   const url = urls.find(url => url.includes('/ordens-servico/'));
   const params = new URL(url).searchParams;
   assert.equal(params.get('abertas'), 'true'); assert.equal(params.get('responsavel_escopo'), 'livres');
-  assert.equal(app.filters.ordens.status, 'abertas');
+  assert.equal(app.filters.ordens.status, 'em_aberto');
   assert.equal(app.filters.ordens.responsavel_escopo, 'livres');
 });
 
@@ -929,11 +928,11 @@ test('histórico pagina ordens de todos os tipos e mantém página na atualizaç
   const {app,urls,timers} = fixture(url => {
     if (url.includes('/tendencias/')) return [anomaly(1)];
     if (url.includes('abertas=true')) return pageOf([]);
-    return url.includes('offset=10') ? pageOf([{id:11,tipo_os:'corretiva',status:'concluida'}],{count:11,previous:'/api/ordens-servico/?sensor_origem=1&limit=10'}) : pageOf([{id:10,tipo_os:'preditiva',status:'cancelada'}],{count:11,next:'/api/ordens-servico/?sensor_origem=1&limit=10&offset=10'});
+    return url.includes('offset=10') ? pageOf([{id:11,tipo_os:'corretiva',status:'concluida'}],{count:11,previous:'/api/ordens-servico/?sensor_origem=1&limit=10'}) : pageOf([{id:10,tipo_os:'preditiva',status:'concluida'}],{count:11,next:'/api/ordens-servico/?sensor_origem=1&limit=10&offset=10'});
   });
   app.token.value='test'; app.view.value='tendencias'; await app.fetchTrends();
   app.trendHistory.open=true; await app.selectTrendHistoryTab('orders');
-  assert.equal(app.trendOrders.rows[0].status,'cancelada');
+  assert.equal(app.trendOrders.rows[0].status,'concluida');
   await app.loadTrendOrders(app.trendOrders.next); assert.equal(app.trendOrders.rows[0].status,'concluida');
   const pageUrl=app.trendOrders.url;
   await app.refreshTrendMonitoring(); await settleAttendance();
@@ -952,15 +951,15 @@ test('página esvaziada por ação retorna à página anterior sem inventar regi
 test('ação na O.S. atualiza acompanhamento mesmo se análise falhar e invalida consulta anterior', async () => {
   let release, failAnalysis=false, calls=0;
   const {app} = fixture((url,options)=>{
-    if(options.method==='PATCH') return {id:10,status:'andamento',responsavel:7};
+    if(options.method==='PATCH') return {id:10,status:'pendente',responsavel:7};
     if(url.includes('/tendencias/')) {if(failAnalysis) throw new Error('offline'); return [anomaly(1)];}
     if(++calls===1) return new Promise(resolve=>{release=resolve;});
-    return pageOf([{id:10,status:'andamento'}]);
+    return pageOf([{id:10,status:'pendente'}]);
   });
   app.me.value={id:7}; app.view.value='tendencias'; await app.fetchTrends();
-  failAnalysis=true; await app.iniciarAtendimento({id:10,status:'pendente'}); await settleAttendance();
-  release(pageOf([{id:10,status:'pendente'}])); await settleAttendance();
-  assert.equal(app.trendOpenOrders.rows[0].status,'andamento'); assert.match(app.trendPage.error,/offline/);
+  failAnalysis=true; await app.assumirOS({id:10,status:'aberta'}); await settleAttendance();
+  release(pageOf([{id:10,status:'aberta'}])); await settleAttendance();
+  assert.equal(app.trendOpenOrders.rows[0].status,'pendente'); assert.match(app.trendPage.error,/offline/);
 });
 
 test('sem sensor selecionado não consulta acompanhamento nem confirma ausência de dados', async () => {

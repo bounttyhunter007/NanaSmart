@@ -16,10 +16,7 @@
   function thresholds(sensor) {
     const limit = Number(sensor?.limite_alerta);
     if (!Number.isFinite(limit) || limit <= 0) return [];
-    const percentages = ['baixo', 'medio', 'critico'].map((name, i) => Number(sensor['limite_alerta_' + name + '_pct'] ?? [70, 85, 100][i]));
-    if (!percentages.every(Number.isFinite) || !(0 <= percentages[0] && percentages[0] < percentages[1] && percentages[1] < percentages[2] && percentages[2] <= 100)) return [];
-    return percentages.map((pct, i) => ({ name: ['Baixo', 'Médio', 'Crítico'][i], value: limit * pct / 100,
-      color: ['var(--warn)', 'var(--live-medium)', 'var(--danger)'][i], dash: ['3 5', '9 5', '12 4 2 4'][i] }));
+    return [{ name: 'Limite', value: limit, color: 'var(--danger)', dash: '8 5' }];
   }
   function fitLine(rows) {
     // A visual fit uses exactly the displayed time sample, with one value per timestamp.

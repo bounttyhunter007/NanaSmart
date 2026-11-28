@@ -22,7 +22,7 @@ def get_open_orders(user):
     equipamentos = get_user_equipment_queryset(user)
     return OrdemServico.objects.filter(
         equipamento__in=equipamentos,
-        status__in=['pendente', 'andamento']
+        status__in=['aberta', 'pendente']
     ).select_related('equipamento', 'responsavel')
 
 

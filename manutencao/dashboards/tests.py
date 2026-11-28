@@ -29,13 +29,13 @@ class DashboardSummaryTests(APITestCase):
             nome="Motor 2", tipo="Motor", numero_serie="M-002", empresa=self.empresa
         )
         self.ordem_livre = OrdemServico.objects.create(
-            equipamento=self.equip1, titulo="OS Livre", descricao="Sem técnico", status="pendente"
+            equipamento=self.equip1, titulo="OS Livre", descricao="Sem técnico", status="aberta"
         )
         self.ordem_minha = OrdemServico.objects.create(
-            equipamento=self.equip1, titulo="OS Minha", descricao="Minha ordem", status="andamento", responsavel=self.tecnico
+            equipamento=self.equip1, titulo="OS Minha", descricao="Minha ordem", status="pendente", responsavel=self.tecnico
         )
         self.ordem_outra = OrdemServico.objects.create(
-            equipamento=self.equip2, titulo="OS Outra", descricao="Outra ordem", status="andamento", responsavel=self.tecnico_outro
+            equipamento=self.equip2, titulo="OS Outra", descricao="Outra ordem", status="pendente", responsavel=self.tecnico_outro
         )
         self.alerta = Alerta.objects.create(
             equipamento=self.equip1, tipo_alerta="Exemplo", nivel="critico", status="ativo"

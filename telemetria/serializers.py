@@ -19,26 +19,9 @@ class SensorSerializer(serializers.ModelSerializer):
             equipamento,
         )
 
-        low = data.get('limite_alerta_baixo_pct', getattr(self.instance, 'limite_alerta_baixo_pct', None))
-        medium = data.get('limite_alerta_medio_pct', getattr(self.instance, 'limite_alerta_medio_pct', None))
-        critical = data.get('limite_alerta_critico_pct', getattr(self.instance, 'limite_alerta_critico_pct', None))
-
-        low = 70.0 if low is None else low
-        medium = 85.0 if medium is None else medium
-        critical = 100.0 if critical is None else critical
-
-        for name, value in [
-            ('limite_alerta_baixo_pct', low),
-            ('limite_alerta_medio_pct', medium),
-            ('limite_alerta_critico_pct', critical),
-        ]:
-            if value is not None and not (0 <= value <= 100):
-                raise serializers.ValidationError({name: 'Deve ser um percentual entre 0 e 100.'})
-
-        if not (0 <= low < medium < critical <= 100):
-            raise serializers.ValidationError(
-                'Os valores de alerta devem obedecer: baixo < médio < crítico e estar entre 0 e 100.'
-            )
+        limite = data.get('limite_alerta', getattr(self.instance, 'limite_alerta', None))
+        if limite is None or not math.isfinite(limite) or limite <= 0:
+            raise serializers.ValidationError({'limite_alerta': 'Informe um limite numérico maior que zero.'})
 
         return data
 

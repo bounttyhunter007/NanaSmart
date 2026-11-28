@@ -14,9 +14,6 @@ from .models import Sensor
 from .trend_analysis import analyze_sensor_trend, _operational_context
 
 
-RISK_TO_ALERT = {'baixo': 'baixo', 'medio': 'medio', 'alto': 'critico', 'critico': 'critico'}
-
-
 @transaction.atomic
 def sync_sensor_trend(sensor_id):
     """Atualiza o episódio de tendência do sensor de forma idempotente."""
@@ -51,7 +48,7 @@ def sync_sensor_trend(sensor_id):
         'tipo_alerta': f'Tendência de {sensor.get_tipo_display()} ({trend["direction"]})',
         'origem': 'tendencia',
         'evento_chave': event_key,
-        'nivel': RISK_TO_ALERT[trend['risk_level']],
+        'nivel': 'critico',
         'descricao': descricao,
         'dados_analise': trend,
         'data_ultima_analise': timezone.now(),
@@ -63,8 +60,6 @@ def sync_sensor_trend(sensor_id):
         )
         alerta = Alerta.objects.create(equipamento=sensor.equipamento, **values)
     else:
-        weights = {'baixo': 1, 'medio': 2, 'critico': 3}
-        values['nivel'] = max((alerta.nivel, values['nivel']), key=weights.__getitem__)
         for field, value in values.items():
             setattr(alerta, field, value)
         alerta.save()

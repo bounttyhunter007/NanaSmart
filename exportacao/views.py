@@ -196,8 +196,8 @@ class ExportarAlertasView(APIView):
         if not selection.is_valid():
             return Response(selection.errors, status=400)
         qs = ordenar_historico(selection.qs)
-        colunas = ['ID', 'Equipamento', 'Sensor', 'Origem', 'Tipo Alerta', 'Nível inicial',
-                   'Nível máximo', 'Motivo da detecção', 'Data Alerta', 'Normalização detectada', 'O.S.', 'Legado']
+        colunas = ['ID', 'Equipamento', 'Sensor', 'Origem', 'Tipo Alerta',
+                   'Motivo da detecção', 'Data Alerta', 'Normalização detectada', 'O.S.', 'Legado']
         linhas = []
         for alerta in qs:
             evidence = alerta.dados_deteccao or {}
@@ -206,7 +206,6 @@ class ExportarAlertasView(APIView):
                 alerta.pk, evidence.get('equipamento_nome', alerta.equipamento.nome),
                 evidence.get('sensor_nome', alerta.sensor.nome if alerta.sensor_id else '—'),
                 alerta.get_origem_display(), evidence.get('tipo_alerta', alerta.tipo_alerta),
-                evidence.get('nivel', 'Não disponível'), alerta.get_nivel_display(),
                 evidence.get('descricao', alerta.descricao), _formatar_datetime(alerta.data_alerta),
                 _formatar_datetime(alerta.data_normalizacao),
                 AlertaSerializer().get_ordem_servico_id(alerta) or '—', 'Sim' if legado else 'Não',

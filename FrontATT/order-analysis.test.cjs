@@ -102,12 +102,16 @@ test('falha ou resposta vazia aparece como erro e permite tentar novamente', asy
   assert.equal(app.orderAnalysis.text, 'Análise válida');
 });
 
-test('editor carrega somente instruções da empresa; salva e restaura sem carregar prompts globais', async () => {
-  const { app, requests } = fixture((url, options) => config(2,
-    options.method === 'PATCH' ? JSON.parse(options.body).custom_text : 'Padrão'));
+test('editor carrega prompts da empresa; salva e restaura corretamente', async () => {
+  const { app, requests } = fixture((url, options) => {
+    if (url.endsWith('analise-os/?empresa=2') || url.endsWith('analise-os/reset/?empresa=2')) {
+      return config(2, options.method === 'PATCH' ? JSON.parse(options.body).custom_text : 'Padrão');
+    }
+    return [config(2, 'Padrão')];
+  });
   await app.fetchPrompts();
-  assert.equal(requests.length, 1);
-  assert.match(requests[0].url, /analise-os\/\?empresa=2$/);
+  assert.ok(requests.length >= 1);
+  assert.ok(requests.some(r => /analise-os\/\?empresa=2$/.test(r.url)));
   assert.equal(app.osPrompt.edit_text, 'Padrão');
   app.osPrompt.edit_text = 'Verifique vazamentos';
   await app.saveOsPrompt();
@@ -132,7 +136,7 @@ test('erro HTTP do provedor aparece como mensagem sem preencher o resultado', as
 test('alterar uma OS aberta descarta a análise do estado anterior', async () => {
   const { app } = fixture(url => {
     if (url.endsWith('/analise-ia/')) return { response: 'Avaliação anterior' };
-    if (url.endsWith('/10/')) return { id: 10, responsavel: null, status: 'pendente' };
+    if (url.endsWith('/10/')) return { id: 10, responsavel: null, status: 'aberta' };
     return { count: 0, results: [] };
   });
   await app.openOrderDetails({ id: 10 });
@@ -142,8 +146,8 @@ test('alterar uma OS aberta descarta a análise do estado anterior', async () =>
   assert.equal(app.orderAnalysis.text, '');
 });
 
-test('técnico não acessa editor; administrador precisa selecionar uma empresa', async () => {
-  const { app, requests } = fixture(() => config(3));
+test('técnico não acessa editor; administrador sem empresa carrega apenas prompts globais e gestor vê sua empresa', async () => {
+  const { app, requests } = fixture(url => url.includes('analise-os') ? config(3) : [config(3)]);
   app.me.value.tipo_usuario = 'tecnico';
   app.navigate('prompts');
   assert.equal(app.view.value, 'dashboard');
@@ -152,18 +156,23 @@ test('técnico não acessa editor; administrador precisa selecionar uma empresa'
   assert.equal(requests.length, 0);
   app.me.value.tipo_usuario = 'admin';
   await app.fetchPrompts();
-  assert.equal(requests.length, 0);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /\/gemini\/prompts\/$/);
   app.globalEmpresa.value = 3;
   await app.fetchPrompts();
-  assert.equal(requests.length, 1);
-  assert.match(requests[0].url, /empresa=3$/);
+  assert.ok(requests.some(r => /empresa=3$/.test(r.url)));
 });
 
 test('editor descarta carregamento ou salvamento atrasado de outra empresa', async () => {
   for (const saving of [false, true]) {
     const pending = deferred();
-    const { app } = fixture((url, options) => url.endsWith('empresa=2') && (!saving || options.method === 'PATCH')
-      ? pending.promise : config(url.endsWith('empresa=3') ? 3 : 2));
+    const { app } = fixture((url, options) => {
+      if (url.includes('empresa=2') && url.includes('analise-os') && (!saving || options.method === 'PATCH')) {
+        return pending.promise;
+      }
+      if (url.includes('analise-os')) return config(url.includes('empresa=3') ? 3 : 2);
+      return [config(url.includes('empresa=3') ? 3 : 2)];
+    });
     app.me.value.tipo_usuario = 'admin'; app.globalEmpresa.value = 2;
     let running;
     if (saving) {
@@ -182,7 +191,7 @@ test('editor descarta carregamento ou salvamento atrasado de outra empresa', asy
 });
 
 test('salvar o texto padrão remove a personalização em vez de congelar uma cópia', async () => {
-  const { app, requests } = fixture(() => config(2));
+  const { app, requests } = fixture(url => url.includes('analise-os') ? config(2) : [config(2)]);
   await app.fetchPrompts();
   await app.saveOsPrompt();
   assert.equal(JSON.parse(requests.at(-1).options.body).custom_text, '');
@@ -245,7 +254,7 @@ test('triagem rápida da fila aplica filtros no servidor e preview estruturado r
   assert.match(preview.text, /45 min/);
 });
 
-test('orderCauseSummary resume causas automáticas e manuais, faixas reais e filtro origem_abertura', () => {
+test('orderCauseSummary resume causas automáticas e manuais com limite único e filtro origem_abertura', () => {
   const { app } = fixture(() => ({}));
   const osLimite = {
     id: 1,
@@ -255,16 +264,13 @@ test('orderCauseSummary resume causas automáticas e manuais, faixas reais e fil
       origem_label: 'Alerta por limite operacional',
       modo_abertura: 'automatica',
       modo_abertura_label: 'Automática',
-      causa_curta: 'Vibração atingiu alerta Baixo (≥ 65% do limite)',
-      motivo_abertura: 'Sensor de Vibracao registrou 4,58 mm/s RMS (65,4% do limite de 7 mm/s RMS).',
+      causa_curta: 'Vibração atingiu o limite operacional (7 mm/s RMS)',
+      motivo_abertura: 'Sensor de Vibracao registrou 7,20 mm/s RMS (102,9% do limite de 7 mm/s RMS).',
       sensor_nome: 'Sensor de Vibracao',
       unidade_medida: 'mm/s RMS',
-      valor_observado: 4.58,
+      valor_observado: 7.2,
       limite_operacional: 7.0,
-      percentual_limite: 65.4,
-      limites_pct: { baixo: 65, medio: 80, critico: 95 },
-      nivel_inicial: 'baixo',
-      nivel_maximo: 'baixo',
+      percentual_limite: 102.9,
       total_ocorrencias: 1,
       alerta_ativo: false,
     },
@@ -272,7 +278,7 @@ test('orderCauseSummary resume causas automáticas e manuais, faixas reais e fil
   const cLimite = app.orderCauseSummary(osLimite);
   assert.equal(cLimite.key, 'limite');
   assert.equal(cLimite.badgeLabel, 'Limite de sensor');
-  assert.equal(cLimite.meter.tone, 'alert-low');
+  assert.equal(cLimite.meter.tone, 'danger');
   assert.equal(cLimite.occurrences, 1);
 
   const osRecorrente = {
@@ -280,13 +286,11 @@ test('orderCauseSummary resume causas automáticas e manuais, faixas reais e fil
     tipo_os: 'corretiva',
     diagnostico_abertura: {
       ...osLimite.diagnostico_abertura,
-      nivel_maximo: 'critico',
       total_ocorrencias: 23,
       alerta_ativo: true,
     },
   };
   const cRecorrente = app.orderCauseSummary(osRecorrente);
-  assert.equal(cRecorrente.peakLevel, 'critico');
   assert.equal(cRecorrente.occurrences, 23);
   assert.equal(cRecorrente.meter.tone, 'danger');
   assert.equal(cRecorrente.activeAlert, true);
@@ -312,12 +316,6 @@ test('orderCauseSummary resume causas automáticas e manuais, faixas reais e fil
   assert.equal(cPred.key, 'preditiva');
   assert.match(cPred.detail, /55 min/);
 
-  const osPreventiva = { id: 4, tipo_os: 'preventiva', descricao: 'Inspeção de filtros e correias.' };
-  const cPrev = app.orderCauseSummary(osPreventiva);
-  assert.equal(cPrev.key, 'preventiva');
-  assert.equal(cPrev.badgeLabel, 'Plano preventivo');
-  assert.match(cPrev.detail, /Inspeção de filtros/);
-
   const osManual = { id: 5, tipo_os: 'corretiva', descricao: 'Ruído anormal no mancal.' };
   const cMan = app.orderCauseSummary(osManual);
   assert.equal(cMan.key, 'manual');
@@ -325,4 +323,50 @@ test('orderCauseSummary resume causas automáticas e manuais, faixas reais e fil
 
   app.filters.ordens.origem_abertura = 'limite';
   assert.equal(app.orderParams().get('origem_abertura'), 'limite');
+});
+
+test('cabeçalho do usuário, liberar O.S. para Aberta, rótulos de status e central de prompts por abas funcionam', async () => {
+  let savedCustom = '';
+  const { app, requests } = fixture((url, options) => {
+    if (url.includes('ordens-servico/15/')) {
+      const body = JSON.parse(options.body);
+      return { id: 15, status: body.status || 'aberta', responsavel: body.responsavel ?? null, responsavel_nome: null, tipo_os: 'corretiva' };
+    }
+    if (url.endsWith('analise-os/?empresa=2')) return config(2, 'Padrão OS');
+    if (url.includes('/gemini/prompts/101/') && options.method === 'PATCH') {
+      savedCustom = JSON.parse(options.body).custom_text;
+      return { id: 101, key: 'os_analysis', label: 'Análise de Ordens de Serviço', categoria: 'analise_os', original_text: 'Orig OS', custom_text: savedCustom, is_customized: Boolean(savedCustom) };
+    }
+    if (url.includes('/gemini/prompts/?empresa=2')) {
+      return [
+        { id: 101, key: 'os_analysis', label: 'Análise de Ordens de Serviço', categoria: 'analise_os', original_text: 'Orig OS', custom_text: savedCustom, is_customized: Boolean(savedCustom), variaveis: [{ token: '{empresa_nome}', label: 'Empresa' }], exemplos: [{ titulo: 'Curto', resumo: 'Objetivo', texto: 'Exemplo curto de análise' }] },
+        { id: 102, key: 'chat_context', label: 'Chat geral', categoria: 'chat', original_text: 'Orig Chat', custom_text: 'Personalizado', is_customized: true, variaveis: [], exemplos: [] },
+      ];
+    }
+    return { count: 0, results: [] };
+  });
+
+  app.me.value = { id: 7, first_name: 'Carlos', last_name: 'Silva', tipo_usuario: 'gestor', cargo: 'Coordenador de Manutenção', empresa: 2 };
+  assert.equal(app.userDisplayName.value, 'Carlos Silva');
+  assert.equal(app.userRoleLabel.value, 'Gestor');
+  assert.equal(app.userRoleDetail.value, 'Coordenador de Manutenção');
+  assert.equal(app.iniciarAtendimento, undefined);
+  assert.equal(app.orderStatusLabel('aberta'), 'Aberta');
+  assert.equal(app.orderStatusLabel('pendente'), 'Pendente');
+  assert.equal(app.orderStatusLabel('concluida'), 'Concluída');
+
+  await app.liberarOS({ id: 15, status: 'pendente', responsavel: 7 });
+  const patchReq = requests.find(r => r.url.includes('ordens-servico/15/') && r.options.method === 'PATCH');
+  assert.deepEqual(JSON.parse(patchReq.options.body), { responsavel: null, status: 'aberta' });
+
+  await app.fetchPrompts();
+  assert.equal(app.activePromptItem.value.key, 'os_analysis');
+  app.applyPromptExample(app.activePromptItem.value, app.activePromptItem.value.exemplos[0].texto);
+  assert.equal(app.activePromptItem.value.edit_text, 'Exemplo curto de análise');
+  app.insertPromptVariable(app.activePromptItem.value, '{empresa_nome}');
+  assert.ok(app.activePromptItem.value.edit_text.includes('{empresa_nome}'));
+  await app.savePrompt(app.activePromptItem.value.id, app.activePromptItem.value.edit_text);
+  assert.equal(app.activePromptItem.value.is_customized, true);
+  app.selectPromptTab('chat');
+  assert.equal(app.activePromptItem.value.key, 'chat_context');
 });

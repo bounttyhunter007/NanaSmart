@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Empresa, Usuario
-from ativos.models import CriteriosCriticidade, Equipamento, PlanoManutencao
+from ativos.models import CriteriosCriticidade, Equipamento
 from alertas.models import Alerta
 from manutencao.dashboards.views import DashboardSummaryView, KpiService
 from manutencao.models import HistoricoManutencao, OrdemServico
@@ -67,7 +67,7 @@ class PresentationDataTests(TestCase):
     def test_cadastros_operacionais_sem_marcacoes_de_demonstracao(self):
         campos = [(Empresa, ['nome', 'endereco']), (Usuario, ['username', 'first_name', 'last_name']),
                   (Equipamento, ['nome', 'numero_serie', 'descricao', 'justificativa_criticidade']),
-                  (Sensor, ['nome', 'descricao']), (PlanoManutencao, ['nome_servico', 'descricao']),
+                  (Sensor, ['nome', 'descricao']),
                   (OrdemServico, ['titulo', 'descricao']),
                   (CriteriosCriticidade, ['representante_manutencao'])]
         for modelo, fields in campos:
@@ -107,10 +107,9 @@ class PresentationDataTests(TestCase):
                 self.assertGreater(kpi['disponibilidade_porcentagem'], 0)
                 self.assertLessEqual(kpi['disponibilidade_porcentagem'], 100)
         for tecnico in Usuario.objects.filter(tipo_usuario='tecnico'):
-            for status in ['pendente', 'andamento']:
-                self.assertTrue(tecnico.minhas_os.filter(status=status).exists())
+            self.assertTrue(tecnico.minhas_os.filter(status='pendente').exists())
             self.assertTrue(OrdemServico.objects.filter(equipamento__empresa=tecnico.empresa,
-                status='pendente', responsavel__isnull=True).exists())
+                status='aberta', responsavel__isnull=True).exists())
         self.assertEqual(HistoricoManutencao.objects.count(), OrdemServico.objects.filter(status='concluida').count())
 
     def test_alertas_tem_evidencia_escalada_recuperacao_e_recorrencia(self):
@@ -127,7 +126,6 @@ class PresentationDataTests(TestCase):
                 if alerta.data_normalizacao:
                     self.assertGreater(alerta.data_normalizacao, alerta.data_alerta)
                 for evento in alerta.historico_niveis:
-                    self.assertIn(evento['nivel'], ['medio', 'critico'])
                     self.assertGreaterEqual(evento['ocorrido_em'], alerta.data_alerta.isoformat())
                 self.assertIn(timezone.localtime(alerta.data_alerta).strftime('%d/%m/%Y %H:%M:%S'),
                               alerta.ordem_servico.descricao)
@@ -156,22 +154,12 @@ class PresentationDataTests(TestCase):
             self.assertGreater(response.data['alertas_24h']['total'], 0)
             if usuario.tipo_usuario == 'tecnico':
                 self.assertGreater(response.data['minhas_pendentes'], 0)
-                self.assertGreater(response.data['minhas_em_andamento'], 0)
+                self.assertGreater(response.data['minhas_ordens'], 0)
             else:
                 self.assertGreater(response.data['desempenho']['custo'], 0)
             if usuario.tipo_usuario != 'admin':
                 self.assertTrue(all(eq['empresa'] == usuario.empresa_id
                                     for eq in response.data['opcoes_equipamentos']))
-
-    def test_horimetro_dispara_uma_ordem_pelo_fluxo_real(self):
-        plano = PlanoManutencao.objects.select_related('equipamento').order_by('pk').first()
-        eq = plano.equipamento
-        titulo = f'[PREDITIVA] {plano.nome_servico}'
-        self.assertFalse(OrdemServico.objects.filter(equipamento=eq, titulo=titulo).exists())
-        eq.horimetro = plano.horimetro_ultima_os + plano.intervalo_horas
-        eq.save(update_fields=['horimetro'])
-        eq.save(update_fields=['horimetro'])
-        self.assertEqual(OrdemServico.objects.filter(equipamento=eq, titulo=titulo).count(), 1)
 
     def test_reprocessar_historico_nao_redatera_ocorrencias_nem_duplica_os(self):
         sensor = self.sensor_do_perfil('recorrencia')

@@ -23,18 +23,18 @@ class Command(BaseCommand):
             return
 
         problemas = ['Fuga de óleo', 'Vibração excessiva', 'Sobreaquecimento', 'Falha no sensor', 'Ruído anómalo', 'Substituição de correia']
-        status_opcoes = ['pendente', 'andamento']
 
         for _ in range(50):
             equipamento = random.choice(equipamentos)
             candidatos = [u for u in usuarios if u.empresa_id == equipamento.empresa_id]
-            responsavel = random.choice(candidatos) if candidatos else None
-            status = random.choice(status_opcoes)
-            
-            # Vamos criar OS apenas pendentes ou em andamento para podermos finalizar depois!
+            responsavel = random.choice(candidatos) if candidatos and random.random() < 0.6 else None
+            status = 'pendente' if responsavel else 'aberta'
+
+            # Cria ordens abertas (sem atribuição) e pendentes (atribuídas)
             OrdemServico.objects.create(
                 equipamento=equipamento,
                 responsavel=responsavel,
+                tipo_os=random.choice(['corretiva', 'preditiva']),
                 titulo=f"{random.choice(problemas)} - {equipamento.nome}",
                 descricao=fake.text(max_nb_chars=200),
                 status=status

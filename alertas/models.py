@@ -6,8 +6,6 @@ from ativos.models import Equipamento
 
 class Alerta(models.Model):
     NIVEL_CHOICES = (
-        ('baixo', 'Baixo'),
-        ('medio', 'Médio'),
         ('critico', 'Crítico'),
     )
     
@@ -45,7 +43,7 @@ class Alerta(models.Model):
     data_normalizacao = models.DateTimeField(null=True, blank=True, editable=False)
     analise_ia = models.TextField(blank=True, default='')
     data_ultima_analise = models.DateTimeField(null=True, blank=True)
-    nivel = models.CharField(max_length=20, choices=NIVEL_CHOICES, default='baixo')
+    nivel = models.CharField(max_length=20, choices=NIVEL_CHOICES, default='critico')
     descricao = models.TextField()
     data_alerta = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ativo')
@@ -73,20 +71,8 @@ class Alerta(models.Model):
                 Sensor.objects.select_for_update().get(pk=self.sensor_id)
             anterior = type(self).objects.select_for_update().filter(pk=self.pk).first() if self.pk else None
             self.historico_niveis = deepcopy(anterior.historico_niveis) if anterior else []
+            self.nivel = 'critico'
             campos = kwargs.get('update_fields')
-            if anterior and (campos is None or 'nivel' in campos):
-                pesos = {'baixo': 1, 'medio': 2, 'critico': 3}
-                if pesos.get(self.nivel, 0) > pesos.get(anterior.nivel, 0):
-                    registrado = timezone.now()
-                    observado = self.data_ultima_analise if campos is None or 'data_ultima_analise' in campos else None
-                    if observado == anterior.data_ultima_analise:
-                        observado = None
-                    self.historico_niveis.append({
-                        'nivel_anterior': anterior.nivel, 'nivel': self.nivel,
-                        'ocorrido_em': (observado or registrado).isoformat(),
-                        'registrado_em': registrado.isoformat(),
-                        'descricao': self.descricao,
-                    })
             if campos is not None:
                 kwargs['update_fields'] = set(campos) | {'historico_niveis'}
             super().save(*args, **kwargs)

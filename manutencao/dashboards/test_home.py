@@ -25,7 +25,7 @@ class HomeDashboardTests(APITestCase):
         self.foreign = Equipamento.objects.create(nome='Outro ativo', numero_serie='home-3', empresa=self.other_company)
         EquipamentoLocalizacao.objects.create(equipamento=self.eq, setor='Produção')
         EquipamentoLocalizacao.objects.create(equipamento=self.eq2, setor='Logística')
-        self.mine = OrdemServico.objects.create(equipamento=self.eq, titulo='Minha', responsavel=self.tech, status='andamento')
+        self.mine = OrdemServico.objects.create(equipamento=self.eq, titulo='Minha', responsavel=self.tech, status='pendente')
         self.free = OrdemServico.objects.create(equipamento=self.eq, titulo='Livre')
         self.other = OrdemServico.objects.create(equipamento=self.eq2, titulo='Outro técnico', responsavel=self.other_tech)
         OrdemServico.objects.create(equipamento=self.foreign, titulo='Outra empresa')
@@ -74,8 +74,8 @@ class HomeDashboardTests(APITestCase):
     def test_technician_only_sees_own_or_free_orders_and_no_finances(self):
         OrdemServico.objects.create(equipamento=self.eq, titulo='Finalizada', status='concluida', responsavel=self.tech)
         data = self.summary(self.tech, empresa_id=self.other_company.pk).data
-        self.assertEqual(data['minhas_pendentes'], 0)
-        self.assertEqual(data['minhas_em_andamento'], 1)
+        self.assertEqual(data['minhas_pendentes'], 1)
+        self.assertNotIn('minhas_em_andamento', data)
         self.assertEqual(data['minhas_ordens'], 1)
         self.assertEqual([o['id'] for o in data['minhas_ordens_prioritarias']], [self.mine.pk])
         self.assertEqual([o['id'] for o in data['ordens_disponiveis']], [self.free.pk])

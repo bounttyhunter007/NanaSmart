@@ -61,8 +61,12 @@ class OpenApiSchemaTests(SimpleTestCase):
     def test_priority_and_criticality_choices_keep_their_distinct_values_and_meanings(self):
         priority = self.components['PrioridadeOSEnum']
         criticality = self.components['CriticidadeEquipamentoEnum']
-        plan = self.components['PrioridadePlanoManutencaoEnum']
+        status_os = self.components['StatusOSEnum']
+        tipo_os = self.components['TipoOsEnum']
+        nivel = self.components['NivelEnum']
         self.assertEqual(priority['enum'], ['A', 'B', 'C'])
         self.assertEqual(criticality['enum'], ['A', 'B', 'C'])
         self.assertNotEqual(priority['description'], criticality['description'])
-        self.assertEqual(plan['enum'], ['baixa', 'media', 'alta', 'critica'])
+        self.assertEqual(status_os['enum'], ['aberta', 'pendente', 'concluida'])
+        self.assertEqual(tipo_os['enum'], ['preditiva', 'corretiva'])
+        self.assertEqual(nivel['enum'], ['critico'])

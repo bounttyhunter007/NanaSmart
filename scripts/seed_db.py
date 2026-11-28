@@ -22,7 +22,7 @@ django.setup()
 
 from faker import Faker
 from accounts.models import Empresa, Usuario
-from ativos.models import Equipamento, EquipamentoLocalizacao, PlanoManutencao, TipoEquipamento, CriteriosCriticidade
+from ativos.models import Equipamento, EquipamentoLocalizacao, TipoEquipamento, CriteriosCriticidade
 from ativos.services import aplicar_criticidade, CRITERIOS_SUGERIDOS
 from telemetria.models import Sensor, Telemetria, TrendConfig
 from telemetria.predictive_service import sync_sensor_trend
@@ -136,10 +136,10 @@ SETORES = [
 ]
 
 CONFIG_SENSORES = {
-    'temperatura': ('°C', 35.0, 85.0, 70.0, 85.0, 100.0),
-    'vibracao': ('mm/s RMS', 0.2, 7.0, 65.0, 80.0, 95.0),
-    'pressao': ('bar', 2.0, 12.0, 60.0, 85.0, 98.0),
-    'corrente': ('A', 10.0, 150.0, 75.0, 90.0, 100.0),
+    'temperatura': ('°C', 35.0, 85.0),
+    'vibracao': ('mm/s RMS', 0.2, 7.0),
+    'pressao': ('bar', 2.0, 12.0),
+    'corrente': ('A', 10.0, 150.0),
 }
 
 PROMPT_LABELS = {
@@ -320,12 +320,12 @@ def criar_ordens_historicas(eq, tecnicos, inicio, fim, rng):
     for indice, idade in enumerate(idades):
         abertura = fim - timedelta(days=idade)
         conclusao = abertura + timedelta(hours=rng.uniform(.5, 1.5))
-        tipo = ['corretiva', 'preventiva', 'corretiva', 'preditiva'][indice]
+        tipo = ['corretiva', 'preditiva', 'corretiva', 'preditiva'][indice]
         texto = SERVICOS_POR_TIPO[eq.tipo]
         ordem = OrdemServico.objects.create(
             equipamento=eq, responsavel=tecnicos[indice % len(tecnicos)],
             titulo=f'{tipo.capitalize()} - {eq.nome}', descricao=texto,
-            tipo_os=tipo, gravidade_condicao='baixa' if tipo == 'corretiva' else 'ausente',
+            tipo_os=tipo, gravidade_condicao='critica' if tipo == 'corretiva' else 'ausente',
             status='concluida', data_abertura=abertura, data_conclusao=conclusao,
         )
         HistoricoManutencao.objects.update_or_create(ordem_servico=ordem, defaults={
@@ -333,17 +333,11 @@ def criar_ordens_historicas(eq, tecnicos, inicio, fim, rng):
             'custo_pecas': Decimal(rng.randrange(15000, 320001)) / 100,
             'custo_mao_de_obra': Decimal(rng.randrange(25000, 180001)) / 100,
         })
-    OrdemServico.objects.create(
-        equipamento=eq, responsavel=tecnicos[0], titulo=f'Inspeção cancelada - {eq.nome}',
-        descricao='Solicitação duplicada, cancelada antes da execução; sem custos.',
-        status='cancelada', data_abertura=fim - timedelta(days=dias * .4),
-        data_conclusao=fim - timedelta(days=dias * .35),
-    )
     if eq.status == 'ativo':
         OrdemServico.objects.create(
             equipamento=eq, titulo=f'Inspeção disponível - {eq.nome}',
             descricao=f'Aguardando atribuição. {SERVICOS_POR_TIPO[eq.tipo]}',
-            status='pendente', data_abertura=fim - timedelta(hours=1),
+            tipo_os='corretiva', status='aberta', data_abertura=fim - timedelta(hours=1),
         )
 
 
@@ -363,8 +357,8 @@ def validar_populacao(empresas, now, equip_por_empresa):
     for empresa in empresas:
         for usuario in empresa.usuarios.all():
             validate_email(usuario.email)
-            if usuario.tipo_usuario == 'tecnico' and not ordens.filter(responsavel=usuario, status='andamento').exists():
-                raise RuntimeError(f'Técnico {usuario.username} sem trabalho em andamento.')
+            if usuario.tipo_usuario == 'tecnico' and not ordens.filter(responsavel=usuario, status='pendente').exists():
+                raise RuntimeError(f'Técnico {usuario.username} sem trabalho pendente atribuído.')
         for eq in empresa.equipamentos.all():
             recentes = ordens.filter(equipamento=eq, status='concluida', data_abertura__gte=now - timedelta(days=7))
             if recentes.count() < 2:
@@ -387,7 +381,7 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
     now = timezone.now()
     inicio = now - timedelta(days=dias_historico)
     for key, texto in GEMINI_DEFAULTS.items():
-        PromptConfig.objects.create(key=key, label=PROMPT_LABELS.get(key, key), original_text=texto, custom_text='')
+        PromptConfig.objects.create(empresa=None, key=key, label=PROMPT_LABELS.get(key, key), original_text=texto, custom_text='')
     TrendConfig.objects.create(sensor=None, periodo_horas=24, num_leituras=50, sensibilidade='media', ativo=True)
     admin, criado = Usuario.objects.get_or_create(username='admin', defaults={
         'email': 'admin@example.com', 'tipo_usuario': 'admin', 'is_staff': True, 'is_superuser': True,
@@ -435,15 +429,11 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                 classe, justificativa = 'C', 'Unidade de reserva com redundância disponível e baixo impacto de parada.'
             aplicar_criticidade(eq, classe, justificativa, usuario=gestor, origem='individual' if classe == 'C' else 'tipo')
             EquipamentoLocalizacao.objects.create(equipamento=eq, setor=SETORES[indice % len(SETORES)])
-            plano = PlanoManutencao.objects.create(
-                equipamento=eq, nome_servico='Inspeção periódica', descricao=SERVICOS_POR_TIPO[tipo],
-                intervalo_horas=250, prioridade='media', ativo=True,
-            )
             if status == 'ativo':
                 ativos.append(eq)
             sensores_roteiro = []
             for s_tipo in sensores_tipo:
-                unidade, minimo, limite, baixo, medio, critico = CONFIG_SENSORES[s_tipo]
+                unidade, minimo, limite = CONFIG_SENSORES[s_tipo]
                 perfil = 'estavel'
                 if indice == 1 and s_tipo == 'temperatura':
                     perfil = 'preditiva'
@@ -451,8 +441,7 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                     perfil = {'pressao': 'ativo', 'vibracao': 'recuperado', 'temperatura': 'recorrencia'}[s_tipo]
                 sensor = Sensor.objects.create(
                     equipamento=eq, nome=f'Sensor de {s_tipo.capitalize()}', tipo=s_tipo, unidade_medida=unidade,
-                    limite_alerta=limite, limite_alerta_baixo_pct=baixo, limite_alerta_medio_pct=medio,
-                    limite_alerta_critico_pct=critico, ativo=status != 'inativo',
+                    limite_alerta=limite, ativo=status != 'inativo',
                     descricao=f'Monitoramento contínuo de {dict(Sensor.TIPO_SENSOR_CHOICES)[s_tipo].lower()} do equipamento.',
                 )
                 fim = now - timedelta(hours=min(24, dias_historico * 12)) if status == 'inativo' else now
@@ -471,24 +460,28 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
             criar_ordens_historicas(eq, tecnicos, inicio, now, rng)
             if status == 'manutencao':
                 OrdemServico.objects.create(
-                    equipamento=eq, responsavel=tecnicos[0], status='andamento',
-                    titulo=f'Manutenção em execução - {eq.nome}',
+                    equipamento=eq, responsavel=tecnicos[0], status='pendente',
+                    titulo=f'Manutenção pendente - {eq.nome}',
                     descricao=f'Equipamento parado para serviço. {SERVICOS_POR_TIPO[tipo]}',
                     data_abertura=now - timedelta(hours=2),
                 )
             itens.append({'id': eq.pk, 'nome': eq.nome, 'status': status, 'sensores': sensores_roteiro,
-                         'plano_id': plano.pk, 'horimetro': eq.horimetro,
-                         'proximo_disparo': plano.horimetro_ultima_os + plano.intervalo_horas})
+                         'horimetro': eq.horimetro})
             log_progresso(f'Empresa {numero}: ativos e histórico', indice + 1, equip_por_empresa)
         for indice, tecnico in enumerate(tecnicos):
             eq = ativos[indice % len(ativos)]
-            for status in ['pendente', 'andamento']:
-                OrdemServico.objects.create(
-                    equipamento=eq, responsavel=tecnico, status=status,
-                    titulo=f'Inspeção {status} - {eq.nome}',
-                    descricao=f'Trabalho atribuído a {tecnico.get_full_name()}. {SERVICOS_POR_TIPO[eq.tipo]}',
-                    data_abertura=now - timedelta(minutes=30 if status == 'pendente' else 60),
-                )
+            OrdemServico.objects.create(
+                equipamento=eq, responsavel=tecnico, status='pendente',
+                titulo=f'Inspeção pendente - {eq.nome}',
+                descricao=f'Trabalho atribuído a {tecnico.get_full_name()}. {SERVICOS_POR_TIPO[eq.tipo]}',
+                data_abertura=now - timedelta(minutes=30),
+            )
+            OrdemServico.objects.create(
+                equipamento=eq, responsavel=None, status='aberta',
+                titulo=f'Ocorrência aberta - {eq.nome}',
+                descricao=f'Aguardando atribuição na fila da planta. {SERVICOS_POR_TIPO[eq.tipo]}',
+                data_abertura=now - timedelta(minutes=45),
+            )
         roteiro.append({'id': empresa.pk, 'nome': empresa.nome, 'gestor': gestor.username, 'operador': operador.username,
                         'tecnicos': [t.username for t in tecnicos], 'equipamentos': itens})
     validar_populacao(empresas, now, equip_por_empresa)
@@ -514,7 +507,7 @@ def run_seed(num_empresas=2, equip_por_empresa=10, dias_historico=120, clean_onl
         Usuario.objects.filter(is_superuser=True).update(tipo_usuario='admin')
         print('[CLEAN] Substituindo dados de demonstração...')
         for model in [Alerta, HistoricoManutencao, OrdemServico, Telemetria, TrendConfig, Sensor,
-                      PlanoManutencao, EquipamentoLocalizacao, Equipamento, TipoEquipamento, PromptConfig, Empresa]:
+                      EquipamentoLocalizacao, Equipamento, TipoEquipamento, PromptConfig, Empresa]:
             model.objects.all().delete()
         Usuario.objects.exclude(preservados).delete()
         _usernames_usados.clear()
@@ -534,8 +527,6 @@ def run_seed(num_empresas=2, equip_por_empresa=10, dias_historico=120, clean_onl
             for sensor in eq['sensores']:
                 print(f'    Sensor {sensor["id"]}: {sensor["tipo"]} | {sensor["perfil"]}')
         eq = empresa['equipamentos'][0]
-        print(f'  Horímetro: equipamento {eq["id"]}, plano {eq["plano_id"]}: '
-              f'{eq["horimetro"]:g} h -> disparo em {eq["proximo_disparo"]:g} h')
         print(f'  Ao vivo: python scripts/simulador_realtime.py --equipamento {eq["id"]} --cenario oscilacao --seed {rng_seed}')
     print(f'\nTelemetria: {Telemetria.objects.count()} | OS: {OrdemServico.objects.count()} | Alertas: {Alerta.objects.count()}')
     return resultado
