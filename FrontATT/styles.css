@@ -5081,7 +5081,6 @@ html.light-mode .ai-card-body strong { color: #1a202c; }
 .os-type-pill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font:600 10px/1.4 var(--mono); letter-spacing:.4px; text-transform:uppercase; border:1px solid var(--edge); background:var(--s3); color:var(--t3); white-space:nowrap; }
 .os-type-pill.is-preditiva { color:#c996ff; border-color:rgba(201,150,255,.35); background:rgba(201,150,255,.1); }
 .os-type-pill.is-corretiva { color:var(--warn); border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.1); }
-.os-type-pill.is-preventiva { color:var(--mint); border-color:rgba(0,229,176,.35); background:rgba(0,229,176,.1); }
 
 .os-list-row.has-risk td:first-child { box-shadow:inset 3px 0 0 var(--danger); }
 .os-row-headline { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
@@ -5234,7 +5233,6 @@ html.light-mode .ai-card-body strong { color: #1a202c; }
 
 html.light-mode .os-type-pill.is-preditiva { color:#6b35b8; border-color:rgba(107,53,184,.3); background:rgba(107,53,184,.08); }
 html.light-mode .os-type-pill.is-corretiva { color:#9a5300; border-color:rgba(154,83,0,.3); background:rgba(154,83,0,.08); }
-html.light-mode .os-type-pill.is-preventiva { color:#007a5e; border-color:rgba(0,122,94,.3); background:rgba(0,122,94,.08); }
 html.light-mode .os-risk-pill { color:#b91c1c; background:rgba(185,28,28,.08); border-color:rgba(185,28,28,.3); }
 html.light-mode .os-normalized-tag { color:#007a5e; background:rgba(0,122,94,.08); border-color:rgba(0,122,94,.3); }
 html.light-mode .os-sensor-meter.is-ok .os-meter-val, html.light-mode .os-sensor-meter.is-ok .os-meter-pct { color:#007a5e; }
@@ -5262,7 +5260,6 @@ html.light-mode .os-ai-attention h4 { color:#9a5300; }
 .os-cause-badge.is-limite { color:var(--warn); border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.1); }
 .os-cause-badge.is-preditiva { color:#c996ff; border-color:rgba(201,150,255,.35); background:rgba(201,150,255,.1); }
 .os-cause-badge.is-alerta_manual { color:var(--rose); border-color:rgba(255,79,123,.35); background:rgba(255,79,123,.1); }
-.os-cause-badge.is-preventiva { color:var(--mint); border-color:rgba(0,229,176,.35); background:rgba(0,229,176,.1); }
 .os-cause-badge.is-manual { color:var(--ice); border-color:rgba(56,182,255,.35); background:rgba(56,182,255,.1); }
 .os-cause-level { font-size:10px !important; padding:2px 7px !important; }
 .os-cause-recurrence { display:inline-flex; align-items:center; padding:2px 7px; border-radius:999px; font:700 10px/1.4 var(--mono); background:var(--s3); border:1px solid var(--wire); color:var(--t2); }
@@ -5290,7 +5287,6 @@ html.light-mode .os-ai-attention h4 { color:#9a5300; }
 html.light-mode .os-cause-badge.is-limite { color:#9a5300; border-color:rgba(154,83,0,.3); background:rgba(154,83,0,.08); }
 html.light-mode .os-cause-badge.is-preditiva { color:#6b35b8; border-color:rgba(107,53,184,.3); background:rgba(107,53,184,.08); }
 html.light-mode .os-cause-badge.is-alerta_manual { color:#be123c; border-color:rgba(190,18,60,.3); background:rgba(190,18,60,.08); }
-html.light-mode .os-cause-badge.is-preventiva { color:#007a5e; border-color:rgba(0,122,94,.3); background:rgba(0,122,94,.08); }
 html.light-mode .os-cause-badge.is-manual { color:#0369a1; border-color:rgba(3,105,161,.3); background:rgba(3,105,161,.08); }
 html.light-mode .os-active-alert-tag { color:#b91c1c; background:rgba(185,28,28,.08); border-color:rgba(185,28,28,.3); }
 html.light-mode .os-sensor-meter.is-alert-low .os-meter-val, html.light-mode .os-sensor-meter.is-alert-low .os-meter-pct { color:#0369a1; }
@@ -5356,7 +5352,6 @@ html.light-mode .os-sensor-meter.is-alert-low .os-meter-val, html.light-mode .os
   transition:border-color .18s, transform .18s, box-shadow .18s;
 }
 .assets-page .equip-card.is-ativo { border-left-color:var(--mint); }
-.assets-page .equip-card.is-manutencao { border-left-color:var(--warn); }
 .assets-page .equip-card.is-inativo { border-left-color:var(--t5); opacity:.9; }
 .assets-page .equip-card:hover {
   border-color:var(--ice); border-left-color:var(--ice);
@@ -5639,7 +5634,6 @@ html.light-mode .os-sensor-meter.is-alert-low .os-meter-val, html.light-mode .os
   border-radius:10px; background:var(--s1); transition:border-color .15s, transform .15s;
 }
 .locations-page .location-equipment.is-ativo { border-left-color:var(--mint); }
-.locations-page .location-equipment.is-manutencao { border-left-color:var(--warn); }
 .locations-page .location-equipment.is-inativo { border-left-color:var(--t5); }
 .locations-page .location-equipment:hover { border-color:var(--ice); border-left-color:var(--ice); transform:translateY(-1px); }
 
@@ -5878,4 +5872,212 @@ html.light-mode .topbar-user:hover { background:#f8fafc; }
   .topbar-user { max-width:170px; }
   .os-stepper { grid-template-columns:1fr; gap:8px; }
   .prompt-workspace-card { padding:16px; }
+}
+
+/* ───────────────────────────────────────────────────
+   7. REDESIGN TELA DE ORDENS DE SERVIÇO (PCM + MANUTENTOR)
+   ─────────────────────────────────────────────────── */
+.abc-heading-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0; }
+
+.os-list-meta-bar {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px;
+  margin:0 0 12px; padding:8px 14px; border-radius:9px;
+  background:var(--s2); border:1px solid var(--edge);
+}
+.os-list-meta-bar .order-sort-note { margin:0; font-size:12px; color:var(--t3); }
+.os-inline-legend { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; font-size:11.5px; color:var(--t3); }
+
+.os-list-row.is-prio-a td:first-child { box-shadow:inset 3px 0 0 var(--danger); }
+.os-list-row.is-prio-b td:first-child { box-shadow:inset 3px 0 0 var(--warn); }
+.os-list-row.has-risk td:first-child { box-shadow:inset 4px 0 0 var(--danger); }
+.abc-orders-mobile .os-card.is-prio-a { border-left:3px solid var(--danger); }
+.abc-orders-mobile .os-card.is-prio-b { border-left:3px solid var(--warn); }
+.abc-orders-mobile .os-card.has-risk { border-left:4px solid var(--danger); }
+
+/* Alinhamento vertical uniforme da tabela + protagonismo do equipamento */
+.abc-orders-table td { vertical-align:middle; padding:14px 16px; }
+.abc-orders-table td.os-col-priority { display:table-cell; min-width:112px; }
+.os-priority-stack { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.abc-orders-table .order-list-title { width:32%; min-width:250px; }
+.abc-orders-table .os-col-cause { width:31%; min-width:250px; }
+
+.os-identity-block { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0; }
+.os-identity-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.os-equipment-hero {
+  display:inline-flex; align-items:center; gap:9px; max-width:100%;
+  background:none; border:0; padding:0; text-align:left; cursor:pointer;
+}
+.os-equip-glyph {
+  width:28px; height:28px; border-radius:8px; flex-shrink:0;
+  display:grid; place-items:center; font-size:14px;
+  background:var(--s1); border:1px solid var(--edge); color:var(--ice);
+  transition:border-color .15s, background .15s;
+}
+.os-equipment-title {
+  font:700 16px/1.3 var(--body); color:var(--t1); letter-spacing:-0.15px;
+  overflow-wrap:anywhere; transition:color .15s;
+}
+.os-equipment-hero:hover .os-equipment-title { color:var(--acid); }
+.os-equipment-hero:hover .os-equip-glyph { border-color:var(--acid); }
+
+.os-order-subtitle {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  background:none; border:0; padding:0; text-align:left; cursor:pointer;
+  font:500 12.5px/1.45 var(--body); color:var(--t3); overflow-wrap:anywhere;
+  transition:color .15s;
+}
+.os-order-subtitle:hover { color:var(--ice); text-decoration:underline; }
+
+.os-attendance-stack { display:flex; flex-direction:column; align-items:flex-start; gap:5px; }
+.os-attendance-stack small { display:block; margin-top:0; font-size:12px; line-height:1.35; }
+.os-attendance-stack .order-list-dates { margin-top:2px; }
+
+.os-id-pill {
+  display:inline-flex; align-items:center; padding:2px 7px; border-radius:6px;
+  background:var(--s3); border:1px solid var(--edge); color:var(--t3);
+  font:700 11px/1.3 var(--mono); font-variant-numeric:tabular-nums; flex-shrink:0;
+}
+.os-asset-name { color:var(--t2); font-weight:500; }
+.os-sector-chip {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;
+  background:var(--s1); border:1px solid var(--edge); color:var(--ice);
+  font:500 11px/1.35 var(--body);
+}
+
+.os-trigger-card {
+  display:flex; flex-direction:column; gap:7px; width:100%;
+  padding:10px 12px; border-radius:10px;
+  border:1px solid var(--edge); border-left:3px solid var(--edge);
+  background:var(--s1); text-align:left; color:inherit; font:inherit; cursor:pointer;
+  transition:border-color .15s, background .15s, transform .15s;
+}
+.os-trigger-card:hover { border-color:var(--ice); background:var(--s2); transform:translateY(-1px); }
+.os-trigger-card.is-limite { border-left-color:var(--danger); }
+.os-trigger-card.is-preditiva { border-left-color:#c996ff; }
+.os-trigger-card.is-alerta_manual { border-left-color:var(--rose); }
+.os-trigger-card.is-manual { border-left-color:var(--ice); }
+
+.os-trigger-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.os-trigger-live {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px;
+  background:rgba(255,45,45,.14); border:1px solid rgba(255,45,45,.36);
+  color:#ff6b6b; font:600 10px/1.35 var(--mono);
+}
+.os-trigger-norm {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px;
+  background:rgba(0,229,176,.12); border:1px solid rgba(0,229,176,.35);
+  color:var(--mint); font:600 10px/1.35 var(--mono);
+}
+
+.os-trigger-hero {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 10px;
+}
+.os-trigger-value {
+  font:700 20px/1.1 var(--mono); color:var(--t1); font-variant-numeric:tabular-nums;
+  letter-spacing:-0.3px;
+}
+.abc-orders-table .os-trigger-value small,
+.os-trigger-value small {
+  display:inline; margin-top:0; font:600 12.5px/1 var(--mono); color:var(--t3); margin-left:2px;
+}
+.os-trigger-card.tone-danger .os-trigger-value { color:#ff6b6b; }
+.os-trigger-card.tone-warn .os-trigger-value { color:var(--warn); }
+.os-trigger-card.tone-ok .os-trigger-value { color:var(--mint); }
+
+.os-trigger-limit-wrap { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.os-trigger-limit { font:500 11.5px/1.2 var(--mono); color:var(--t3); font-variant-numeric:tabular-nums; }
+.os-trigger-pct {
+  padding:2px 6px; border-radius:5px; background:var(--s3); border:1px solid var(--edge);
+  font:700 11px/1.2 var(--mono); color:var(--t2); font-variant-numeric:tabular-nums;
+}
+.os-trigger-card.tone-danger .os-trigger-pct { color:#ff6b6b; border-color:rgba(255,45,45,.35); background:rgba(255,45,45,.1); }
+.os-trigger-card.tone-warn .os-trigger-pct { color:var(--warn); border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.1); }
+
+.os-trigger-trend-pills { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.os-trend-pill {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px;
+  background:rgba(201,150,255,.1); border:1px solid rgba(201,150,255,.3);
+  color:#d9b8ff; font:600 11px/1.3 var(--mono); font-variant-numeric:tabular-nums;
+}
+.os-trend-pill.is-eta {
+  background:rgba(56,182,255,.1); border-color:rgba(56,182,255,.3); color:var(--ice);
+}
+
+.os-trigger-sensor {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px;
+  padding-top:4px; border-top:1px dashed var(--edge);
+}
+.os-sensor-type-chip {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:6px;
+  background:var(--s3); border:1px solid var(--edge);
+  color:var(--t2); font:600 10.5px/1.3 var(--body); white-space:nowrap;
+}
+.os-sensor-type-chip.is-temperatura { color:#ffad66; border-color:rgba(255,149,0,.35); background:rgba(255,149,0,.1); }
+.os-sensor-type-chip.is-vibracao { color:#d5aaff; border-color:rgba(201,150,255,.35); background:rgba(201,150,255,.1); }
+.os-sensor-type-chip.is-pressao { color:var(--ice); border-color:rgba(56,182,255,.35); background:rgba(56,182,255,.1); }
+.os-sensor-type-chip.is-corrente,
+.os-sensor-type-chip.is-tensao { color:var(--acid); border-color:rgba(198,241,53,.35); background:rgba(198,241,53,.1); }
+.os-sensor-type-chip.is-umidade,
+.os-sensor-type-chip.is-fluxo { color:var(--mint); border-color:rgba(0,229,176,.35); background:rgba(0,229,176,.1); }
+
+.os-trigger-sensor-name {
+  color:var(--t1); font:600 12px/1.35 var(--body);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:210px;
+}
+
+.os-trigger-manual-cue {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:12px; color:var(--t3);
+}
+.os-trigger-manual-cue strong { font:600 11.5px/1.3 var(--body); color:var(--ice); }
+
+.os-age-main.is-warn, .os-card-attendance-line small.is-warn { color:var(--warn); }
+.os-age-main.is-critical, .os-card-attendance-line small.is-critical { color:#ff6b6b; }
+.os-card-attendance-line { display:grid; gap:3px; margin:8px 0 4px; font-size:12.5px; color:var(--t2); }
+
+.os-icon-btn { min-width:30px; padding-left:8px; padding-right:8px; text-align:center; }
+
+.os-inline-assign {
+  width:100%; max-width:100%; padding:5px 8px; border-radius:7px;
+  background:var(--s2); border:1px solid var(--edge); color:var(--t1);
+  font:500 12.5px/1.3 var(--body); cursor:pointer;
+}
+.os-inline-assign:focus { outline:2px solid var(--ice); outline-offset:1px; }
+
+html.light-mode .os-list-meta-bar,
+html.light-mode .os-trigger-card { background:#fff; border-color:#e2e8f0; }
+html.light-mode .os-trigger-card:hover { background:#f8fafc; border-color:var(--ice); }
+html.light-mode .os-id-pill { background:#f1f5f9; border-color:#cbd5e1; color:#475569; }
+html.light-mode .os-sector-chip { background:#eff6ff; border-color:#bfdbfe; color:#0369a1; }
+html.light-mode .os-trigger-live { color:#b91c1c; background:rgba(185,28,28,.08); border-color:rgba(185,28,28,.3); }
+html.light-mode .os-trigger-norm { color:#007a5e; background:rgba(0,122,94,.08); border-color:rgba(0,122,94,.3); }
+html.light-mode .os-trigger-card.tone-danger .os-trigger-value,
+html.light-mode .os-trigger-card.tone-danger .os-trigger-pct { color:#b91c1c; }
+html.light-mode .os-trigger-card.tone-warn .os-trigger-value,
+html.light-mode .os-trigger-card.tone-warn .os-trigger-pct { color:#9a5300; }
+html.light-mode .os-trigger-card.tone-ok .os-trigger-value { color:#007a5e; }
+html.light-mode .os-trend-pill { color:#6b35b8; background:rgba(107,53,184,.08); border-color:rgba(107,53,184,.3); }
+html.light-mode .os-trend-pill.is-eta { color:#0369a1; background:rgba(3,105,161,.08); border-color:rgba(3,105,161,.3); }
+html.light-mode .os-sensor-type-chip.is-temperatura { color:#9a5300; background:rgba(154,83,0,.08); border-color:rgba(154,83,0,.28); }
+html.light-mode .os-sensor-type-chip.is-vibracao { color:#6b35b8; background:rgba(107,53,184,.08); border-color:rgba(107,53,184,.28); }
+html.light-mode .os-sensor-type-chip.is-pressao { color:#0369a1; background:rgba(3,105,161,.08); border-color:rgba(3,105,161,.28); }
+html.light-mode .os-sensor-type-chip.is-corrente,
+html.light-mode .os-sensor-type-chip.is-tensao { color:#4d7c0f; background:rgba(77,124,15,.1); border-color:rgba(77,124,15,.3); }
+html.light-mode .os-sensor-type-chip.is-umidade,
+html.light-mode .os-sensor-type-chip.is-fluxo { color:#007a5e; background:rgba(0,122,94,.08); border-color:rgba(0,122,94,.28); }
+html.light-mode .os-age-main.is-critical,
+html.light-mode .os-card-attendance-line small.is-critical { color:#b91c1c; }
+html.light-mode .os-inline-assign { background:#f8fafc; border-color:#cbd5e1; color:#0f172a; }
+html.light-mode .os-equip-glyph { background:#f1f5f9; border-color:#cbd5e1; color:#0369a1; }
+html.light-mode .os-equipment-title { color:#0f172a; }
+html.light-mode .os-equipment-hero:hover .os-equipment-title { color:#0369a1; }
+html.light-mode .os-order-subtitle { color:#475569; }
+html.light-mode .os-order-subtitle:hover { color:#0369a1; }
+
+.abc-orders-mobile .os-identity-block { margin:4px 0 6px; }
+.abc-orders-mobile .os-equipment-title { font-size:16.5px; }
+
+@media (max-width:760px) {
+  .os-list-meta-bar { flex-direction:column; align-items:flex-start; }
+  .os-trigger-sensor-name { max-width:100%; }
 }

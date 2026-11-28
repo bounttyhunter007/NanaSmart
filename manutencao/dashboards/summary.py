@@ -60,7 +60,7 @@ def build_summary(request, kpi_service):
             result[row[field]] = row['total']
         return result
 
-    equipment_counts = counts(equipments, 'status', ['ativo', 'manutencao', 'inativo'])
+    equipment_counts = counts(equipments, 'status', ['ativo', 'inativo'])
     equipment_counts['total'] = sum(equipment_counts.values())
     active_total = active.count()
     recent_total = recent.count()
@@ -116,7 +116,10 @@ def build_summary(request, kpi_service):
     if user.tipo_usuario == 'admin' and not p.get('empresa_id'):
         # Separate aggregations avoid multiplying counts through unrelated joins.
         eq_counts = {r['empresa_id']: r for r in equipments.order_by().values('empresa_id').annotate(
-            total=Count('pk'), manutencao=Count('pk', filter=Q(status='manutencao')))}
+            total=Count('pk'),
+            ativos=Count('pk', filter=Q(status='ativo')),
+            inativos=Count('pk', filter=Q(status='inativo')),
+        )}
         alert_counts = dict(active.filter(nivel='critico').order_by().values(
             'equipamento__empresa_id').annotate(total=Count('pk')).values_list('equipamento__empresa_id', 'total'))
         order_counts = {r['equipamento__empresa_id']: r for r in opened.order_by().values(
@@ -126,7 +129,9 @@ def build_summary(request, kpi_service):
             eq = eq_counts.get(company.pk, {})
             work = order_counts.get(company.pk, {})
             companies.append({'id': company.pk, 'nome': company.nome,
-                              'equipamentos': eq.get('total', 0), 'em_manutencao': eq.get('manutencao', 0),
+                              'equipamentos': eq.get('total', 0),
+                              'ativos': eq.get('ativos', 0),
+                              'inativos': eq.get('inativos', 0),
                               'alertas_criticos': alert_counts.get(company.pk, 0),
                               'ordens_abertas': work.get('total', 0), 'sem_responsavel': work.get('livres', 0)})
         companies.sort(key=lambda c: (-c['alertas_criticos'], -c['sem_responsavel'], c['nome'].casefold()))

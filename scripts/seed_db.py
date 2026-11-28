@@ -415,7 +415,7 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
         itens, ativos = [], []
         for indice in range(equip_por_empresa):
             tipo, sensores_tipo, modelo, descricao = TIPOS_EQUIP[indice % len(TIPOS_EQUIP)]
-            status = ['ativo', 'ativo', 'ativo', 'manutencao', 'inativo'][indice % 5]
+            status = ['ativo', 'ativo', 'ativo', 'ativo', 'inativo'][indice % 5]
             # A instalação precede o histórico inteiro, sem strings relativas ambíguas do Faker.
             instalacao = timezone.localdate(inicio) - timedelta(days=rng.randint(180, 720))
             eq = Equipamento.objects.create(
@@ -458,13 +458,6 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                     sync_sensor_trend(sensor.pk)
                 sensores_roteiro.append({'id': sensor.pk, 'tipo': s_tipo, 'perfil': perfil})
             criar_ordens_historicas(eq, tecnicos, inicio, now, rng)
-            if status == 'manutencao':
-                OrdemServico.objects.create(
-                    equipamento=eq, responsavel=tecnicos[0], status='pendente',
-                    titulo=f'Manutenção pendente - {eq.nome}',
-                    descricao=f'Equipamento parado para serviço. {SERVICOS_POR_TIPO[tipo]}',
-                    data_abertura=now - timedelta(hours=2),
-                )
             itens.append({'id': eq.pk, 'nome': eq.nome, 'status': status, 'sensores': sensores_roteiro,
                          'horimetro': eq.horimetro})
             log_progresso(f'Empresa {numero}: ativos e histórico', indice + 1, equip_por_empresa)

@@ -27,7 +27,7 @@ function fixture(handler = () => ({})) {
 
 const equipments = [
   { id: 1, nome: 'Prensa 10', empresa: 1, status: 'ativo' },
-  { id: 2, nome: 'Prensa 2', empresa: 1, status: 'manutencao' },
+  { id: 2, nome: 'Prensa 2', empresa: 1, status: 'inativo' },
   { id: 3, nome: 'Bomba hidráulica', empresa: 2, status: 'inativo' },
 ];
 function paginated(url) {
@@ -48,7 +48,7 @@ test('reúne todas as páginas, normaliza o setor e separa empresas com o mesmo 
   assert.equal(app.locationEquipmentCount.value, 3);
   assert.deepEqual(Array.from(app.locationGroups.value[0].items, row => row.name), ['Prensa 2', 'Prensa 10']);
   assert.equal(app.locationGroups.value[1].company, 'Unidade Sul');
-  assert.equal(app.locationGroups.value[0].items[0].status, 'manutencao');
+  assert.equal(app.locationGroups.value[0].items[0].status, 'inativo');
   assert.equal(requests.length, 5);
   assert.equal(app.lists.localizacoes.length, 3);
 });

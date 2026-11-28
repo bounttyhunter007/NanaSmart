@@ -188,7 +188,7 @@ Envie o token de acesso nas chamadas autenticadas:
 Authorization: Bearer SEU_TOKEN
 ```
 
-Os perfis têm escopos diferentes. Administradores têm acesso global; gestores administram os dados da própria empresa; técnicos acessam os recursos operacionais permitidos e suas ordens atribuídas ou sem responsável. Operadores consultam somente equipamentos, localizações e resumos de alertas da própria empresa, editam o próprio perfil e trocam a senha. Também abrem O.S. manuais corretivas, sempre pendentes, sem responsável e com prioridade herdada do equipamento; não consultam a fila nem editam ou executam ordens. A API aplica isolamento por empresa nos conjuntos de dados. Consulte a [matriz de acesso](DOCS/PERFIS_E_PERMISSOES.md).
+Os perfis têm escopos diferentes. Administradores têm acesso global; gestores administram os dados da própria empresa; técnicos acessam os recursos operacionais permitidos e suas ordens atribuídas ou sem responsável. Operadores consultam somente equipamentos, localizações e resumos de alertas da própria empresa, editam o próprio perfil e trocam a senha. Também abrem O.S. manuais corretivas, sempre abertas, sem responsável e com prioridade herdada do equipamento; não consultam a fila nem editam ou executam ordens. A API aplica isolamento por empresa nos conjuntos de dados. Consulte a [matriz de acesso](DOCS/PERFIS_E_PERMISSOES.md).
 
 ## Fluxos automáticos
 

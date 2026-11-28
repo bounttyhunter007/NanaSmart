@@ -173,6 +173,7 @@ SPECTACULAR_SETTINGS = {
     'ENUM_NAME_OVERRIDES': {
         'PrioridadeOSEnum': 'manutencao.models.OrdemServico.PRIORIDADE_CHOICES',
         'CriticidadeEquipamentoEnum': 'ativos.models.CRITICIDADE_ABC',
+        'StatusEquipamentoEnum': 'ativos.models.Equipamento.STATUS_CHOICES',
         'StatusOSEnum': 'manutencao.models.OrdemServico.STATUS_CHOICES',
         'StatusAlertaEnum': 'alertas.models.Alerta.STATUS_CHOICES',
     },

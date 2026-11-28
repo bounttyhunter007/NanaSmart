@@ -86,7 +86,7 @@ class SimulatorTests(TransactionTestCase):
     def test_filtros_e_mudanca_de_status(self):
         self.assertEqual(list(sim.obter_sensores_ativos(empresa_ids=[self.equipamento.empresa_id])), [self.sensor])
         self.assertFalse(sim.obter_sensores_ativos(sensor_ids=[self.sensor.pk + 100]).exists())
-        self.equipamento.status = 'manutencao'
+        self.equipamento.status = 'inativo'
         self.equipamento.save()
         resumo = sim.rodar_ciclo([self.sensor], {self.sensor.pk: 3})
         self.assertEqual(resumo['ignoradas'], 1)

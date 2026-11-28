@@ -50,15 +50,15 @@ function fixture(handler = () => ({ results: [] })) {
 test('eqStatusLabel traduz status e aplica fallback seguro', () => {
   const { app } = fixture();
   assert.equal(app.eqStatusLabel('ativo'), 'Ativo');
-  assert.equal(app.eqStatusLabel('manutencao'), 'Em manutenção');
   assert.equal(app.eqStatusLabel('inativo'), 'Inativo');
+  assert.equal(app.eqStatusLabel('manutencao'), 'Sem status');
   assert.equal(app.eqStatusLabel('desconhecido'), 'Sem status');
 });
 
 test('triagem de equipamentos calcula resumo, filtra por criticidade A e limpa filtros', async () => {
   const rows = [
     { id: 1, nome: 'Compressor', status: 'ativo', criticidade: 'A', empresa: 1 },
-    { id: 2, nome: 'Bomba', status: 'manutencao', criticidade: 'B', empresa: 1 },
+    { id: 2, nome: 'Bomba', status: 'inativo', criticidade: 'B', empresa: 1 },
     { id: 3, nome: 'Exaustor', status: 'inativo', criticidade: 'A', empresa: 1 },
   ];
   const { app, requests } = fixture(url => {
@@ -67,7 +67,7 @@ test('triagem de equipamentos calcula resumo, filtra por criticidade A e limpa f
   });
 
   await app.fetchEquipamentos();
-  assert.deepEqual({ ...app.equipmentSummary.value }, { total: 3, ativos: 1, manutencao: 1, inativos: 1, critA: 2 });
+  assert.deepEqual({ ...app.equipmentSummary.value }, { total: 3, ativos: 1, inativos: 2, critA: 2 });
   assert.equal(app.isEquipmentQuickFilterActive('todos'), true);
   assert.equal(app.equipmentHasFilters.value, false);
 
@@ -78,8 +78,8 @@ test('triagem de equipamentos calcula resumo, filtra por criticidade A e limpa f
   assert.equal(new URL(eqReq.url).searchParams.get('criticidade'), 'A');
   assert.equal(new URL(eqReq.url).searchParams.get('status'), null);
 
-  await app.applyEquipmentQuickFilter('manutencao');
-  assert.equal(app.isEquipmentQuickFilterActive('manutencao'), true);
+  await app.applyEquipmentQuickFilter('inativo');
+  assert.equal(app.isEquipmentQuickFilterActive('inativo'), true);
   assert.equal(app.filters.equipamentos.criticidade, '');
 
   await app.clearEquipamentosFilters();
@@ -115,7 +115,7 @@ test('localizações enriquece metadados dos equipamentos e calcula contagens po
       return {
         results: [
           { id: 1, nome: 'Prensa 1', empresa: 1, status: 'ativo', modelo: 'PX-100', tipo: 'Prensa', numero_serie: 'SN-10', criticidade: 'A' },
-          { id: 2, nome: 'Bomba 2', empresa: 1, status: 'manutencao', modelo: 'BH-50', tipo: 'Bomba', numero_serie: 'SN-20', criticidade: 'B' },
+          { id: 2, nome: 'Bomba 2', empresa: 1, status: 'inativo', modelo: 'BH-50', tipo: 'Bomba', numero_serie: 'SN-20', criticidade: 'B' },
         ],
       };
     }
@@ -128,9 +128,9 @@ test('localizações enriquece metadados dos equipamentos e calcula contagens po
   });
 
   await app.fetchLocalizacoes();
-  assert.equal(app.locationMaintenanceCount.value, 1);
+  assert.equal(app.locationInactiveCount.value, 1);
   const group = app.locationGroups.value[0];
-  assert.deepEqual({ ...app.locationGroupStats(group) }, { ativos: 1, manutencao: 1, inativos: 0 });
+  assert.deepEqual({ ...app.locationGroupStats(group) }, { ativos: 1, inativos: 1 });
   assert.equal(group.items[0].numero_serie, 'SN-20');
   assert.equal(group.items[0].modelo, 'BH-50');
   assert.equal(group.items[1].criticidade, 'A');

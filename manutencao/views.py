@@ -15,6 +15,7 @@ from .permissions import IsOwnerOrGestorOrUnassigned
 from accounts.permissions import IsAuthenticatedNoDeleteForTecnico
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from gemini_api.serializers import OrderAnalysisResponseSerializer
 import logging
@@ -43,7 +44,12 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsOwnerOrGestorOrUnassigned]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_class = OrdemServicoFilter
-    search_fields = ['titulo', 'descricao']
+    search_fields = [
+        'titulo', 'descricao',
+        'equipamento__nome', 'equipamento__localizacao__setor',
+        'sensor_origem__nome', 'alerta_origem__sensor__nome',
+        'responsavel__username', 'responsavel__first_name', 'responsavel__last_name',
+    ]
 
     def get_serializer_class(self):
         if getattr(getattr(self.request, 'user', None), 'tipo_usuario', None) == 'operador':
@@ -116,6 +122,10 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
             'minhas': abertas_visiveis.filter(responsavel=request.user).count(),
             'risco_seguranca': abertas_visiveis.filter(risco_seguranca=True).count(),
             'preditivas': abertas_visiveis.filter(tipo_os='preditiva').count(),
+            'prioridade_a': abertas_visiveis.filter(prioridade='A').count(),
+            'limite': abertas_visiveis.filter(
+                Q(alerta_origem__origem='limite') | Q(alertas_relacionados__origem='limite')
+            ).distinct().count(),
             'a_definir': abertas_visiveis.filter(prioridade__isnull=True).count(),
         }
         return response

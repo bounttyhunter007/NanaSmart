@@ -370,3 +370,114 @@ test('cabeçalho do usuário, liberar O.S. para Aberta, rótulos de status e cen
   app.selectPromptTab('chat');
   assert.equal(app.activePromptItem.value.key, 'chat_context');
 });
+
+test('orderCauseSummary expõe métricas estruturadas de sensor/valor, filtros rápidos e atribuição inline', async () => {
+  let lastPatch = null;
+  const { app, requests } = fixture((url, options) => {
+    if (url.includes('/ordens-servico/99/') && options.method === 'PATCH') {
+      lastPatch = JSON.parse(options.body);
+      return {
+        id: 99,
+        status: lastPatch.status,
+        responsavel: lastPatch.responsavel,
+        responsavel_nome: lastPatch.responsavel ? 'João Técnico' : null,
+      };
+    }
+    return { count: 0, total_escopo: 0, a_definir: 0, resumo_fila: { prioridade_a: 2, limite: 1 }, results: [] };
+  });
+
+  const osLimite = {
+    id: 10,
+    tipo_os: 'corretiva',
+    diagnostico_abertura: {
+      origem: 'limite',
+      sensor_nome: 'Sensor Mancal Lado A',
+      sensor_tipo: 'Vibração',
+      sensor_tipo_codigo: 'vibracao',
+      unidade_medida: 'mm/s',
+      valor_observado: 8.4,
+      limite_operacional: 7.0,
+      percentual_limite: 120.0,
+      total_ocorrencias: 2,
+      alerta_ativo: false,
+      normalizado_em: '2026-11-27T12:00:00Z',
+    },
+  };
+  const cLim = app.orderCauseSummary(osLimite);
+  assert.equal(cLim.isTelemetry, true);
+  assert.equal(cLim.shortBadgeLabel, 'Limite');
+  assert.equal(cLim.sensorName, 'Sensor Mancal Lado A');
+  assert.equal(cLim.sensorTypeKey, 'vibracao');
+  assert.equal(cLim.sensorTypeLabel, 'Vibração');
+  assert.equal(cLim.sensorIcon, '〰');
+  assert.equal(cLim.valueFormatted, '8,4');
+  assert.equal(cLim.limitFormatted, '7');
+  assert.equal(cLim.unit, 'mm/s');
+  assert.equal(cLim.pctFormatted, '120%');
+  assert.equal(cLim.normalized, true);
+  assert.equal(cLim.tone, 'danger');
+
+  const osPred = {
+    id: 11,
+    tipo_os: 'preditiva',
+    diagnostico_abertura: {
+      origem: 'preditiva',
+      sensor_nome: 'Temp. Bobina',
+      sensor_tipo: 'Temperatura',
+      unidade_medida: '°C',
+      valor_observado: 81.5,
+      limite_operacional: 95,
+      percentual_limite: 85.8,
+      ritmo_por_hora: 2.5,
+      direcao: 'increasing',
+      previsao_horas: 0.75,
+      total_ocorrencias: 1,
+      alerta_ativo: true,
+    },
+  };
+  const cPred = app.orderCauseSummary(osPred);
+  assert.equal(cPred.isTelemetry, true);
+  assert.equal(cPred.shortBadgeLabel, 'Tendência');
+  assert.equal(cPred.sensorTypeKey, 'temperatura');
+  assert.equal(cPred.sensorIcon, '🌡');
+  assert.equal(cPred.directionIcon, '↗');
+  assert.match(cPred.rateFormatted, /\+2,5 °C\/h/);
+  assert.equal(cPred.etaFormatted, '45 min');
+  assert.equal(cPred.tone, 'warn');
+
+  const osMan = { id: 12, tipo_os: 'corretiva', descricao: 'Vazamento na gaxeta.' };
+  const cMan = app.orderCauseSummary(osMan);
+  assert.equal(cMan.isTelemetry, false);
+  assert.equal(cMan.shortBadgeLabel, 'Manual');
+
+  await app.applyOrderQuickFilter('prioridade_a');
+  assert.equal(app.isOrderQuickFilterActive('prioridade_a'), true);
+  assert.equal(new URL(requests.at(-1).url).searchParams.get('prioridade'), 'A');
+  assert.equal(app.orderState.summary.prioridade_a, 2);
+
+  await app.applyOrderQuickFilter('limite');
+  assert.equal(app.isOrderQuickFilterActive('limite'), true);
+  assert.equal(new URL(requests.at(-1).url).searchParams.get('origem_abertura'), 'limite');
+
+  const now = Date.now();
+  assert.equal(app.orderAgeTone(new Date(now - 2 * 3600000).toISOString(), 'aberta'), 'normal');
+  assert.equal(app.orderAgeTone(new Date(now - 30 * 3600000).toISOString(), 'aberta'), 'warn');
+  assert.equal(app.orderAgeTone(new Date(now - 80 * 3600000).toISOString(), 'pendente'), 'critical');
+  assert.equal(app.orderAgeTone(new Date(now - 100 * 3600000).toISOString(), 'concluida'), 'normal');
+
+  const ordem = { id: 99, status: 'aberta', responsavel: null, responsavel_nome: null };
+  app.lists.ordens = [ordem];
+  app.orderDetail.open = true;
+  app.orderDetail.id = 99;
+  app.orderDetail.order = { ...ordem };
+  await app.assignOrderResponsible(app.orderDetail.order, '5');
+  assert.deepEqual(lastPatch, { responsavel: 5, status: 'pendente' });
+  assert.equal(app.orderDetail.order.status, 'pendente');
+  assert.equal(app.orderDetail.order.responsavel, 5);
+  assert.equal(app.lists.ordens[0].status, 'pendente');
+
+  await app.assignOrderResponsible(app.orderDetail.order, '');
+  assert.deepEqual(lastPatch, { responsavel: null, status: 'aberta' });
+  assert.equal(app.orderDetail.order.status, 'aberta');
+  assert.equal(app.orderDetail.order.responsavel, null);
+});

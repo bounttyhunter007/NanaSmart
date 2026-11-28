@@ -26,7 +26,7 @@ python scripts/seed_db.py --clean-only
 - Cada empresa também recebe um operador de consulta, que pode abrir O.S. manual aberta e sem responsável. O login aparece no resumo. Consulte [perfis e permissões](../DOCS/PERFIS_E_PERMISSOES.md).
 - Cada empresa recebe equipamentos A/B/C, trabalho pendente atribuído para
   cada técnico, ordens abertas (sem atribuição) e conclusões recentes com custos. Com cinco ativos,
-  também há equipamento em manutenção e inativo.
+  também há equipamento inativo.
 - Os três primeiros equipamentos são motor estável, bomba com tendência de
   temperatura e compressor de reserva com pressão crítica, vibração recuperada
   e recorrência de temperatura. Os episódios seguem os serviços reais.

@@ -80,7 +80,6 @@ class Equipamento(models.Model):
 
     STATUS_CHOICES = (
         ('ativo', 'Ativo'),
-        ('manutencao','Em Manutenção'),
         ('inativo', 'Inativo'),
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ativo')

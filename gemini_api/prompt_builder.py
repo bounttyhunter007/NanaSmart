@@ -31,7 +31,7 @@ DEFAULTS['chat_context'] = (
     "CONTEXTUALIZAÇÃO RÁPIDA:\n"
     "- Empresa: {company_name}\n"
     "- Total de equipamentos: {total_equipment}\n"
-    "- Equipamentos ativos: {active_equipment} | em manutenção: {maintenance_equipment} | inativos: {inactive_equipment}\n"
+    "- Equipamentos ativos: {active_equipment} | inativos: {inactive_equipment}\n"
     "- Ordens em aberto: {open_orders_count}\n"
     "- Ordens sem atribuição: {unassigned_orders_count}"
 )
@@ -74,7 +74,6 @@ PROMPT_METADATA = {
             {'token': '{company_name}', 'descricao': 'Nome da empresa'},
             {'token': '{total_equipment}', 'descricao': 'Total de equipamentos'},
             {'token': '{active_equipment}', 'descricao': 'Equipamentos ativos'},
-            {'token': '{maintenance_equipment}', 'descricao': 'Equipamentos em manutenção'},
             {'token': '{inactive_equipment}', 'descricao': 'Equipamentos inativos'},
             {'token': '{open_orders_count}', 'descricao': 'Ordens abertas'},
             {'token': '{unassigned_orders_count}', 'descricao': 'Ordens sem responsável'},
@@ -85,7 +84,7 @@ PROMPT_METADATA = {
                 'texto': (
                     'CONTEXTUALIZAÇÃO RÁPIDA:\n'
                     '- Empresa: {company_name}\n'
-                    '- Ativos: {active_equipment} ativos / {maintenance_equipment} em manutenção\n'
+                    '- Ativos: {active_equipment} ativos / {inactive_equipment} inativos\n'
                     '- Fila aberta: {open_orders_count} O.S. ({unassigned_orders_count} sem responsável)\n'
                     'Priorize destacar gargalos de alocação.'
                 ),
@@ -94,7 +93,7 @@ PROMPT_METADATA = {
                 'titulo': 'Visão executiva enxuta',
                 'texto': (
                     'RESUMO DA PLANTA ({company_name}):\n'
-                    'Total={total_equipment} | Em manutenção={maintenance_equipment} | '
+                    'Total={total_equipment} | Ativos={active_equipment} | Inativos={inactive_equipment} | '
                     'O.S. abertas={open_orders_count} | Sem técnico={unassigned_orders_count}.'
                 ),
             },
@@ -300,7 +299,6 @@ def build_chat_prompt(user, context, message):
         company_name=context['company_name'],
         total_equipment=context['total_equipment'],
         active_equipment=context['active_equipment'],
-        maintenance_equipment=context['maintenance_equipment'],
         inactive_equipment=context['inactive_equipment'],
         open_orders_count=context['open_orders'].count(),
         unassigned_orders_count=context['unassigned_orders'].count(),

@@ -69,6 +69,7 @@ class DiagnosticoAberturaOSSerializer(serializers.Serializer):
     sensor_id = serializers.IntegerField(allow_null=True)
     sensor_nome = serializers.CharField(allow_null=True, allow_blank=True)
     sensor_tipo = serializers.CharField(allow_null=True, allow_blank=True)
+    sensor_tipo_codigo = serializers.CharField(allow_null=True, allow_blank=True)
     unidade_medida = serializers.CharField(allow_blank=True)
     valor_observado = serializers.FloatField(allow_null=True)
     limite_operacional = serializers.FloatField(allow_null=True)
@@ -197,6 +198,7 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
         sensor_id = sensor.pk if sensor else ev.get('sensor_id')
         sensor_nome = (sensor.nome if sensor else None) or ev.get('sensor_nome') or ''
         sensor_tipo = sensor.get_tipo_display() if sensor else ''
+        sensor_tipo_codigo = sensor.tipo if sensor else None
         unidade = (sensor.unidade_medida if sensor else None) or ev.get('unidade_medida') or ''
 
         total_ocorrencias = len(alertas)
@@ -257,6 +259,7 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 'sensor_id': ev.get('sensor_id') or sensor_id,
                 'sensor_nome': ev.get('sensor_nome') or sensor_nome or None,
                 'sensor_tipo': sensor_tipo or None,
+                'sensor_tipo_codigo': sensor_tipo_codigo,
                 'unidade_medida': unit,
                 'valor_observado': valor,
                 'limite_operacional': limite,
@@ -325,6 +328,7 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
                 'sensor_id': det.get('sensor_id') or sensor_id,
                 'sensor_nome': nome_sensor or None,
                 'sensor_tipo': sensor_tipo or None,
+                'sensor_tipo_codigo': sensor_tipo_codigo,
                 'unidade_medida': unidade_det,
                 'valor_observado': valor,
                 'limite_operacional': limite,
@@ -363,6 +367,7 @@ class OrdemServicoSerializer(serializers.ModelSerializer):
             'sensor_id': sensor_id,
             'sensor_nome': sensor_nome or None,
             'sensor_tipo': sensor_tipo or None,
+            'sensor_tipo_codigo': sensor_tipo_codigo,
             'unidade_medida': unidade,
             'valor_observado': None,
             'limite_operacional': sensor.limite_alerta if sensor else None,

@@ -20,7 +20,7 @@ class HomeDashboardTests(APITestCase):
         self.manager = Usuario.objects.create_user(username='home-manager', tipo_usuario='gestor', empresa=self.company)
         self.tech = Usuario.objects.create_user(username='home-tech', tipo_usuario='tecnico', empresa=self.company)
         self.other_tech = Usuario.objects.create_user(username='home-other', tipo_usuario='tecnico', empresa=self.company)
-        self.eq = Equipamento.objects.create(nome='Bomba', numero_serie='home-1', empresa=self.company, status='manutencao')
+        self.eq = Equipamento.objects.create(nome='Bomba', numero_serie='home-1', empresa=self.company, status='inativo')
         self.eq2 = Equipamento.objects.create(nome='Motor', numero_serie='home-2', empresa=self.company)
         self.foreign = Equipamento.objects.create(nome='Outro ativo', numero_serie='home-3', empresa=self.other_company)
         EquipamentoLocalizacao.objects.create(equipamento=self.eq, setor='Produção')
@@ -42,6 +42,8 @@ class HomeDashboardTests(APITestCase):
         data = response.data
         self.assertNotIn('kpis_globais', data)
         self.assertEqual(data['resumo_status']['total'], 1)
+        self.assertEqual(data['resumo_status']['inativo'], 1)
+        self.assertNotIn('manutencao', data['resumo_status'])
         self.assertEqual(data['os_abertas'], 2)
         self.assertEqual(data['ordens_sem_tecnico'], 1)
         self.assertEqual({o['id'] for o in data['ordens_prioritarias']}, {self.mine.pk, self.free.pk})

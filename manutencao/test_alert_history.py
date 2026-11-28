@@ -153,11 +153,19 @@ class OrderAlertHistoryTests(APITestCase):
         self.assertEqual(diag['valor_observado'], 105.0)
         self.assertEqual(diag['limite_operacional'], 100.0)
         self.assertEqual(diag['percentual_limite'], 105.0)
+        self.assertEqual(diag['sensor_tipo_codigo'], self.sensor.tipo)
         lista = self.client.get(reverse('ordens-servico-list')).data
         self.assertEqual(lista['resumo_fila']['em_aberto'], 1)
         self.assertEqual(lista['resumo_fila']['abertas'], 1)
         self.assertEqual(lista['resumo_fila']['pendentes'], 0)
         self.assertEqual(lista['resumo_fila']['sem_responsavel'], 1)
+        self.assertEqual(lista['resumo_fila']['limite'], 1)
+        self.assertIn('prioridade_a', lista['resumo_fila'])
+
+        busca_sensor = self.client.get(reverse('ordens-servico-list'), {'search': 'Sensor de Pressão'}).data
+        self.assertEqual([item['id'] for item in busca_sensor['results']], [ordem.pk])
+        busca_setor = self.client.get(reverse('ordens-servico-list'), {'search': 'Casa de Bombas'}).data
+        self.assertEqual([item['id'] for item in busca_setor['results']], [ordem.pk])
 
     def test_recorrencia_pico_e_filtro_origem_abertura(self):
         for minuto, valor in enumerate((100, 10, 10, 105)):
