@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from accounts.permissions import IsOperationalUser
+from accounts.permissions import IsOperationalUser, IsGestor
 from rest_framework import serializers
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -92,6 +92,23 @@ class DashboardSummaryView(APIView):
     def get(self, request):
         from .summary import build_summary
         return Response(build_summary(request, KpiService))
+
+
+class EquipeDashboardView(APIView):
+    """
+    GET /api/dashboards/equipe/
+
+    Visão por colaborador (somente gestor e admin), isolada por empresa.
+    Parâmetros opcionais:
+        ?empresa_id=1      → Admin filtra por empresa específica
+        ?dias=30           → Limita ordens concluídas aos últimos N dias
+    """
+    permission_classes = [IsGestor]
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        from .team import build_team_overview
+        return Response(build_team_overview(request))
 
 
 class KpiDashboardView(APIView):

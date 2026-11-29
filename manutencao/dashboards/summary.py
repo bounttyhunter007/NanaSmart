@@ -140,7 +140,20 @@ def build_summary(request, kpi_service):
         result['empresas_com_alertas_criticos'] = sum(c['alertas_criticos'] > 0 for c in companies)
 
     if not p['incluir_desempenho']:
+        if user.tipo_usuario == 'gestor' and user.empresa_id:
+            from .team import build_team_dashboard_preview
+            result['resumo_equipe'] = build_team_dashboard_preview(user.empresa_id, now)
+        elif user.tipo_usuario == 'admin' and p.get('empresa_id'):
+            from .team import build_team_dashboard_preview
+            result['resumo_equipe'] = build_team_dashboard_preview(p['empresa_id'], now)
         return result
+
+    if user.tipo_usuario == 'gestor' and user.empresa_id:
+        from .team import build_team_dashboard_preview
+        result['resumo_equipe'] = build_team_dashboard_preview(user.empresa_id, now)
+    elif user.tipo_usuario == 'admin' and p.get('empresa_id'):
+        from .team import build_team_dashboard_preview
+        result['resumo_equipe'] = build_team_dashboard_preview(p['empresa_id'], now)
     completed = orders.filter(status='concluida', data_conclusao__isnull=False)
     if p.get('dias'):
         completed = completed.filter(data_abertura__gte=now - timedelta(days=p['dias']))

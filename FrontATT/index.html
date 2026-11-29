@@ -9,7 +9,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=20261127-v6">
+  <link rel="stylesheet" href="styles.css?v=20261128-v7">
   <style>
     .export-btns {
       display: flex;
@@ -141,6 +141,9 @@
         <span class="nav-icon">✦</span> <span class="nav-label">Ordens de Serviço</span>
         <span v-if="osSemTecnicoCount>0" class="nav-count">{{ osSemTecnicoCount }}</span>
       </div>
+      <div v-if="isAdminOrGestor" class="nav-item" :class="{active:view==='equipe'}" role="button" tabindex="0" :aria-label="'Equipe'" @keydown.enter="navigate('equipe')" @keydown.space.prevent="navigate('equipe')" @click="navigate('equipe')">
+        <span class="nav-icon">👥</span> <span class="nav-label">Equipe</span>
+      </div>
       <div v-if="!isOperador" class="nav-item" :class="{active:view==='telemetria'}" role="button" tabindex="0" :aria-label="'Telemetria'" @keydown.enter="navigate('telemetria')" @keydown.space.prevent="navigate('telemetria')" @click="navigate('telemetria')">
         <span class="nav-icon">⬡</span> <span class="nav-label">Telemetria</span>
       </div>
@@ -270,6 +273,25 @@
                   <div v-if="!dashboardSummary.alertas_prioritarios?.length" class="live-placeholder">Nenhum alerta ativo neste contexto.</div>
                 </section>
               </div>
+              <section v-if="!isTecnico && isAdminOrGestor && dashboardSummary.resumo_equipe?.length" class="dashboard-panel dash-team-panel">
+                <div class="dashboard-panel-head">
+                  <div><h2>Equipe em campo</h2><p>O que cada colaborador tem em andamento e concluiu nos últimos 30 dias.</p></div>
+                  <button class="btn btn-ghost btn-sm" @click="navigate('equipe')">Ver equipe →</button>
+                </div>
+                <div class="dash-team-grid">
+                  <button v-for="member in dashboardSummary.resumo_equipe" :key="member.id" type="button" class="dash-team-card" @click="openCollaboratorView(member.id)">
+                    <div class="dash-team-ava">{{ (member.nome || '?')[0].toUpperCase() }}</div>
+                    <div class="dash-team-info">
+                      <strong>{{ member.nome }}</strong>
+                      <small>{{ member.cargo || (member.tipo_usuario === 'tecnico' ? 'Técnico' : 'Gestor') }}</small>
+                    </div>
+                    <div class="dash-team-metrics">
+                      <span class="dash-team-pill" :class="{'is-busy': member.em_andamento > 0}">{{ member.em_andamento }} em andamento</span>
+                      <span class="dash-team-done">{{ member.concluidas_30d }} concluída(s)</span>
+                    </div>
+                  </button>
+                </div>
+              </section>
               <details v-if="!isTecnico" class="dashboard-panel dashboard-disclosure" :open="performanceOpen" @toggle="togglePerformance">
                 <summary><span><strong>Desempenho da manutenção</strong><small>Custos e indicadores · histórico completo do contexto selecionado</small></span><span class="dashboard-disclosure-icon" aria-hidden="true">+</span></summary>
                 <div v-if="performanceOpen" class="dashboard-disclosure-body">
@@ -400,6 +422,7 @@
                   <span v-if="!isOperador" class="asset-sensor-chip" title="Sensores vinculados">⬡ {{ countSensores(e.id) }} {{ countSensores(e.id) === 1 ? 'sensor' : 'sensores' }}</span>
                 </div>
                 <div class="equip-card-actions">
+                  <button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" title="Adicionar sensor neste equipamento" @click.stop="openModal('sensor', { equipamento: e.id })">+ Sensor</button>
                   <button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" @click.stop="editItem('equipamento',e)">Editar</button>
                   <button v-if="isAdmin" class="btn btn-danger btn-sm" title="Excluir equipamento" :aria-label="'Excluir ' + e.nome" @click.stop="deleteItem('equipamentos',e.id)">✕</button>
                   <span class="asset-card-more" aria-hidden="true">Detalhes →</span>
@@ -417,45 +440,148 @@
 
         <!-- ══════════ HISTÓRICO DE ALERTAS ══════════ -->
         <section v-if="view==='alertas'" class="alert-history">
-          <div class="telemetry-heading"><div><h1>Histórico de alertas</h1><p>{{ isOperador ? 'Consulte as ocorrências dos equipamentos da sua empresa.' : 'O que o monitoramento detectou e quais evidências originaram cada ocorrência. O atendimento é realizado na O.S.' }}</p></div><button class="btn btn-primary" :disabled="alertHistory.busy" @click="fetchAlertas(alertHistory.url || null)">↻ Atualizar</button></div>
+          <header class="alert-history-heading">
+            <div>
+              <p class="dashboard-eyebrow">MONITORAMENTO E OCORRÊNCIAS</p>
+              <h1>Histórico de alertas</h1>
+              <p>{{ isOperador ? 'Consulte as ocorrências dos equipamentos da sua empresa.' : 'Visualize rapidamente o que disparou cada alerta, se já normalizou e a O.S. vinculada.' }}</p>
+            </div>
+            <div class="alert-heading-actions">
+              <details v-if="isAdminOrGestor" class="dashboard-export">
+                <summary class="btn btn-ghost">Exportar ▾</summary>
+                <div>
+                  <button class="btn btn-ghost btn-sm" @click="exportData('alertas','pdf')">PDF</button>
+                  <button class="btn btn-ghost btn-sm" @click="exportData('alertas','excel')">Excel</button>
+                  <button class="btn btn-ghost btn-sm" @click="exportData('alertas','csv')">CSV</button>
+                </div>
+              </details>
+              <button class="btn btn-primary" :disabled="alertHistory.busy" @click="fetchAlertas(alertHistory.url || null)">{{ alertHistory.busy ? 'Atualizando…' : '↻ Atualizar' }}</button>
+            </div>
+          </header>
+
+          <div class="alert-triage-strip" role="group" aria-label="Atalhos rápidos de alertas">
+            <button type="button" class="alert-triage-chip" :class="{active: alertQuickFilterActive('todos')}" @click="applyAlertQuickFilter('todos')">
+              <span>Todos</span><strong>{{ alertHistory.count }}</strong>
+            </button>
+            <button type="button" class="alert-triage-chip is-danger" :class="{active: alertQuickFilterActive('ativo')}" @click="applyAlertQuickFilter('ativo')">
+              <span>● Ativos</span><strong>{{ alertPageStats.ativos }}</strong>
+            </button>
+            <button type="button" class="alert-triage-chip is-mint" :class="{active: alertQuickFilterActive('resolvido')}" @click="applyAlertQuickFilter('resolvido')">
+              <span>✓ Normalizados</span><strong>{{ alertPageStats.resolvidos }}</strong>
+            </button>
+            <button type="button" class="alert-triage-chip is-warn" :class="{active: alertQuickFilterActive('limite')}" @click="applyAlertQuickFilter('limite')">
+              <span>⚡ Limite</span><strong>{{ alertPageStats.limite }}</strong>
+            </button>
+            <button type="button" class="alert-triage-chip is-purple" :class="{active: alertQuickFilterActive('tendencia')}" @click="applyAlertQuickFilter('tendencia')">
+              <span>📈 Tendência</span><strong>{{ alertPageStats.tendencia }}</strong>
+            </button>
+          </div>
+
           <form class="filter-bar alert-history-filters" @submit.prevent="fetchAlertas()">
-            <label>Busca<input class="filter-input" v-model="filters.alertas.search" placeholder="Tipo ou descrição" /></label>
-            <label>Equipamento<select class="filter-select" v-model="filters.alertas.equipamento" @change="filters.alertas.sensor=''"><option value="">Todos</option><option v-if="filters.alertas.equipamento && !telemetry.equipments.some(e => Number(e.id) === Number(filters.alertas.equipamento))" :value="filters.alertas.equipamento">Equipamento #{{ filters.alertas.equipamento }}</option><option v-for="e in telemetry.equipments" :key="e.id" :value="e.id">{{ e.nome }}</option></select></label>
-            <label v-if="!isOperador">Sensor<select class="filter-select" v-model="filters.alertas.sensor"><option value="">Todos</option><option v-for="sensor in alertSensors" :key="sensor.id" :value="sensor.id">{{ sensor.nome }} · {{ sensor.equipamento_nome }}</option></select></label>
-            <label>Origem<select class="filter-select" v-model="filters.alertas.origem"><option value="">Todas</option><option value="limite">Limite operacional</option><option value="tendencia">Tendência preditiva</option><option value="manual">Manual · legado</option></select></label>
-            <label>De<input class="filter-input" type="datetime-local" v-model="filters.alertas.from" /></label>
-            <label>Até<input class="filter-input" type="datetime-local" v-model="filters.alertas.to" /></label>
-            <button class="btn btn-primary" type="submit">Aplicar filtros</button>
-            <button class="btn btn-ghost" type="button" @click="Object.assign(filters.alertas,{search:'',nivel:'',origem:'',equipamento:'',sensor:'',from:'',to:''});fetchAlertas()">Limpar filtros</button>
+            <div class="asset-search-wrap alert-search-wrap">
+              <span class="asset-search-icon" aria-hidden="true">🔍</span>
+              <input class="filter-input" v-model="filters.alertas.search" aria-label="Buscar alerta" placeholder="Buscar por tipo ou descrição…" />
+            </div>
+            <select class="filter-select" v-model="filters.alertas.equipamento" aria-label="Equipamento" @change="filters.alertas.sensor=''; fetchAlertas()">
+              <option value="">Todos os equipamentos</option>
+              <option v-if="filters.alertas.equipamento && !telemetry.equipments.some(e => Number(e.id) === Number(filters.alertas.equipamento))" :value="filters.alertas.equipamento">Equipamento #{{ filters.alertas.equipamento }}</option>
+              <option v-for="e in telemetry.equipments" :key="e.id" :value="e.id">{{ e.nome }}</option>
+            </select>
+            <select v-if="!isOperador" class="filter-select" v-model="filters.alertas.sensor" aria-label="Sensor" @change="fetchAlertas()">
+              <option value="">Todos os sensores</option>
+              <option v-for="sensor in alertSensors" :key="sensor.id" :value="sensor.id">{{ sensor.nome }} · {{ sensor.equipamento_nome }}</option>
+            </select>
+            <details class="alert-period-popover">
+              <summary class="btn btn-ghost btn-sm">Período <span v-if="alertPeriodFilterCount" class="trends-filter-count">{{ alertPeriodFilterCount }}</span></summary>
+              <div class="alert-period-panel">
+                <label>De<input class="filter-input" type="datetime-local" v-model="filters.alertas.from" /></label>
+                <label>Até<input class="filter-input" type="datetime-local" v-model="filters.alertas.to" /></label>
+                <p class="alert-history-note">Horário local. A normalização não encerra a O.S.</p>
+                <div class="alert-period-actions">
+                  <button class="btn btn-primary btn-sm" type="submit">Aplicar período</button>
+                </div>
+              </div>
+            </details>
+            <button class="btn btn-primary btn-sm" type="submit">Filtrar</button>
+            <button v-if="filters.alertas.search || filters.alertas.origem || filters.alertas.equipamento || filters.alertas.sensor || filters.alertas.from || filters.alertas.to || filters.alertas.status" class="btn btn-ghost btn-sm" type="button" @click="Object.assign(filters.alertas,{search:'',nivel:'',origem:'',equipamento:'',sensor:'',from:'',to:'',status:'',setor:''});fetchAlertas()">Limpar</button>
           </form>
-          <p class="alert-history-note">Datas no horário local. A normalização é detectada pelas leituras e não encerra a O.S.</p>
-          <div class="export-btns" v-if="isAdminOrGestor"><span class="export-label">Exportar histórico filtrado:</span><button class="btn-export pdf" @click="exportData('alertas','pdf')">PDF</button><button class="btn-export excel" @click="exportData('alertas','excel')">Excel</button><button class="btn-export csv" @click="exportData('alertas','csv')">CSV</button></div>
+
           <div v-if="telemetry.optionsError" class="telemetry-notice" role="alert">{{ telemetry.optionsError }} <button class="btn btn-ghost btn-sm" @click="enterAlertHistory">Tentar novamente</button></div>
-          <div v-if="filters.alertas.status || filters.alertas.setor" class="dashboard-filter-note"><span>{{ filters.alertas.status==='ativo' ? 'Somente alertas ativos' : '' }}{{ filters.alertas.setor ? ' · Setor: ' + filters.alertas.setor : '' }}</span><button class="btn btn-ghost btn-sm" @click="filters.alertas.status='';filters.alertas.setor='';fetchAlertas()">Remover recorte do dashboard</button></div>
+          <div v-if="filters.alertas.status || filters.alertas.setor" class="dashboard-filter-note"><span>{{ filters.alertas.status==='ativo' ? 'Somente alertas ativos' : filters.alertas.status==='resolvido' ? 'Somente normalizados' : '' }}{{ filters.alertas.setor ? ' · Setor: ' + filters.alertas.setor : '' }}</span><button class="btn btn-ghost btn-sm" @click="filters.alertas.status='';filters.alertas.setor='';fetchAlertas()">Remover recorte</button></div>
           <div v-if="alertHistory.error" class="telemetry-notice" role="alert">{{ alertHistory.error }}</div>
           <div v-if="alertHistory.busy" class="loading" role="status"><div class="spinner"></div>Consultando histórico…</div>
           <div v-else-if="!lists.alertas.length && !alertHistory.error" class="empty">Nenhuma ocorrência encontrada para os filtros selecionados.</div>
-          <div v-else-if="!alertHistory.error" class="table-wrap alert-history-list" role="region" aria-label="Lista de alertas; deslize para ver todas as colunas" tabindex="0">
-            <table class="alert-history-table">
-              <caption>Ocorrências mais recentes aparecem primeiro.</caption>
-              <thead><tr><th scope="col">Situação</th><th scope="col">Ocorrência e motivo</th><th scope="col">Equipamento / sensor</th><th scope="col">Registrado em</th><th scope="col">Normalização detectada</th><th v-if="!isOperador" scope="col">O.S. vinculada</th><th scope="col">Consulta</th></tr></thead>
-              <tbody>
-                <tr v-for="a in lists.alertas" :key="a.id" :style="{'--alerta-nivel-color':nivelColor('critico')}">
-                  <td class="alert-history-severity"><span class="badge" :class="statusBadge(a.status)">{{ a.status === 'ativo' ? 'Ativo' : a.status === 'resolvido' ? 'Normalizado' : 'Ignorado' }}</span></td>
-                  <td class="alert-history-occurrence"><strong>#{{ a.id }} · {{ a.dados_deteccao?.tipo_alerta || a.tipo_alerta }}</strong><small>{{ a.origem === 'limite' ? 'Limite operacional' : a.origem === 'tendencia' ? 'Tendência preditiva' : 'Manual · legado' }}</small>
-                    <details v-if="(a.dados_deteccao?.descricao || a.descricao || '').length > 140" class="alert-history-reason"><summary>{{ (a.dados_deteccao?.descricao || a.descricao).slice(0,140) }}… <span>Ver motivo completo</span></summary><p>{{ a.dados_deteccao?.descricao || a.descricao }}</p></details>
-                    <p v-else class="alert-history-reason">{{ a.dados_deteccao?.descricao || a.descricao || 'Motivo não disponível.' }}</p>
-                    <small v-if="a.legado" class="alert-history-legacy">Legado · evidência inicial indisponível</small>
-                  </td>
-                  <td class="alert-history-equipment"><strong>{{ a.dados_deteccao?.equipamento_nome || a.equipamento_nome || eqNome(a.equipamento) }}</strong><small>{{ a.dados_deteccao?.sensor_nome || a.sensor_nome || 'Sem sensor identificado' }}</small></td>
-                  <td class="alert-history-date"><time :datetime="a.data_alerta">{{ fmtDate(a.data_alerta) }}</time></td>
-                  <td class="alert-history-date"><time v-if="a.data_normalizacao" :datetime="a.data_normalizacao">{{ fmtDate(a.data_normalizacao) }}</time><span v-else class="alert-history-note">Sem registro</span></td>
-                  <td v-if="!isOperador"><button v-if="a.ordem_servico_id" class="btn btn-ghost btn-sm" @click="openAlertaOS(a)" :aria-label="'Abrir O.S. #' + a.ordem_servico_id + ' do alerta #' + a.id">#{{ a.ordem_servico_id }} ↗</button><span v-else class="alert-history-note">Sem vínculo</span></td>
-                  <td><div class="alert-history-actions"><button class="btn btn-ghost btn-sm" @click="openAlertaDetails(a)" :aria-label="'Ver detalhes e leituras do alerta #' + a.id">{{ isOperador ? 'Ver alerta' : 'Detalhes e leituras' }}</button><button v-if="a.sensor" class="btn btn-ghost btn-sm" @click="openAlertaSensor(a)" :aria-label="'Acompanhar sensor do alerta #' + a.id">Acompanhar sensor</button></div></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <template v-else-if="!alertHistory.error">
+            <div class="table-wrap alert-history-list" role="region" aria-label="Lista de alertas">
+              <table class="alert-history-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Situação</th>
+                    <th scope="col">Equipamento / Sensor</th>
+                    <th scope="col">Gatilho / Leituras</th>
+                    <th scope="col">Horário / Duração</th>
+                    <th scope="col">O.S. e Detalhes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="a in lists.alertas" :key="a.id" class="alert-row" :class="{'is-active': a.status === 'ativo', 'is-resolved': a.status === 'resolvido'}" @click="openAlertaDetails(a)">
+                    <td class="alert-col-status">
+                      <span class="badge" :class="statusBadge(a.status)">{{ a.status === 'ativo' ? '● Ativo' : a.status === 'resolvido' ? '✓ Normalizado' : 'Ignorado' }}</span>
+                      <span class="alert-origin-chip" :class="'is-' + (a.origem || 'manual')">{{ a.origem === 'limite' ? '⚡ Limite' : a.origem === 'tendencia' ? '📈 Tendência' : '✋ Manual' }}</span>
+                    </td>
+                    <td class="alert-col-equip">
+                      <strong>{{ a.dados_deteccao?.equipamento_nome || a.equipamento_nome || eqNome(a.equipamento) }}</strong>
+                      <small>{{ a.dados_deteccao?.sensor_nome || a.sensor_nome || 'Sem sensor identificado' }}</small>
+                    </td>
+                    <td class="alert-col-trigger">
+                      <template v-for="trg in [alertTriggerSummary(a)]" :key="'trg-' + a.id">
+                        <strong class="alert-trigger-headline" :class="'tone-' + trg.tone">#{{ a.id }} · {{ trg.headline }}</strong>
+                        <small class="alert-trigger-sub">{{ trg.metric }}</small>
+                      </template>
+                    </td>
+                    <td class="alert-col-time">
+                      <time :datetime="a.data_alerta" :title="fmtTimestamp(a.data_alerta)">{{ fmtDate(a.data_alerta) }}</time>
+                      <small class="alert-duration-chip" :class="{'is-open': a.status === 'ativo'}">
+                        {{ a.data_normalizacao ? 'Duração: ' + alertDurationLabel(a) : (a.status === 'ativo' ? 'Em aberto' : 'Sem normalização') }}
+                      </small>
+                    </td>
+                    <td class="alert-col-actions" @click.stop>
+                      <div class="alert-actions-inline">
+                        <button v-if="!isOperador && a.ordem_servico_id" class="btn btn-ghost btn-sm" @click="openAlertaOS(a)" :aria-label="'Abrir O.S. #' + a.ordem_servico_id">O.S. #{{ a.ordem_servico_id }} ↗</button>
+                        <button class="btn btn-primary btn-sm" @click="openAlertaDetails(a)">{{ isOperador ? 'Ver' : 'Detalhes' }}</button>
+                        <button v-if="a.sensor && !isOperador" class="btn btn-ghost btn-sm" title="Acompanhar sensor" @click="openAlertaSensor(a)">⬡</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="alert-history-mobile">
+              <article v-for="a in lists.alertas" :key="'m-' + a.id" class="alert-mobile-card" :class="{'is-active': a.status === 'ativo'}" @click="openAlertaDetails(a)">
+                <header>
+                  <span class="badge" :class="statusBadge(a.status)">{{ a.status === 'ativo' ? '● Ativo' : a.status === 'resolvido' ? '✓ Normalizado' : 'Ignorado' }}</span>
+                  <span class="alert-origin-chip" :class="'is-' + (a.origem || 'manual')">{{ a.origem === 'limite' ? '⚡ Limite' : a.origem === 'tendencia' ? '📈 Tendência' : '✋ Manual' }}</span>
+                  <small>#{{ a.id }}</small>
+                </header>
+                <strong>{{ a.dados_deteccao?.equipamento_nome || a.equipamento_nome || eqNome(a.equipamento) }}</strong>
+                <p class="alert-mobile-sensor">{{ a.dados_deteccao?.sensor_nome || a.sensor_nome || 'Sem sensor identificado' }}</p>
+                <template v-for="trg in [alertTriggerSummary(a)]" :key="'m-trg-' + a.id">
+                  <div class="alert-mobile-trigger" :class="'tone-' + trg.tone">
+                    <strong>{{ trg.headline }}</strong>
+                    <span>{{ trg.metric }}</span>
+                  </div>
+                </template>
+                <footer>
+                  <small>{{ fmtDate(a.data_alerta) }} · {{ alertDurationLabel(a) }}</small>
+                  <div class="alert-actions-inline" @click.stop>
+                    <button v-if="!isOperador && a.ordem_servico_id" class="btn btn-ghost btn-sm" @click="openAlertaOS(a)">O.S. #{{ a.ordem_servico_id }}</button>
+                    <button class="btn btn-primary btn-sm" @click="openAlertaDetails(a)">Detalhes</button>
+                  </div>
+                </footer>
+              </article>
+            </div>
+          </template>
           <div class="pagination"><button class="page-btn" :disabled="!pages.alertas.prev || alertHistory.busy" @click="fetchPage('alertas',pages.alertas.prev)">← Anterior</button><span class="page-info">{{ alertHistory.count }} ocorrências · {{ lists.alertas.length }} nesta página</span><button class="page-btn" :disabled="!pages.alertas.next || alertHistory.busy" @click="fetchPage('alertas',pages.alertas.next)">Próxima →</button></div>
         </section>
 
@@ -717,6 +843,162 @@
           </template>
         </section>
 
+        <!-- ══════════ EQUIPE (POR COLABORADOR) ══════════ -->
+        <section v-if="view==='equipe' && isAdminOrGestor" class="team-page" aria-labelledby="team-title">
+          <header class="team-heading">
+            <div>
+              <p class="dashboard-eyebrow">GESTÃO DE EQUIPE · PCM</p>
+              <h1 id="team-title">Equipe e Atendimentos</h1>
+              <p>Veja rapidamente o que cada colaborador já concluiu, em quais datas, e o que ainda está com ele.</p>
+            </div>
+            <div class="team-heading-actions">
+              <label class="team-period-select">
+                <span>Período das concluídas</span>
+                <select class="filter-select" v-model="teamState.dias" @change="fetchEquipe()">
+                  <option value="7">Últimos 7 dias</option>
+                  <option value="30">Últimos 30 dias</option>
+                  <option value="90">Últimos 90 dias</option>
+                  <option value="">Todo o histórico</option>
+                </select>
+              </label>
+              <button class="btn btn-ghost" :disabled="teamState.busy" @click="fetchEquipe()">{{ teamState.busy ? 'Atualizando…' : '↻ Atualizar' }}</button>
+            </div>
+          </header>
+
+          <div class="team-kpi-strip">
+            <article class="team-kpi-card">
+              <span>Colaboradores</span>
+              <strong>{{ teamState.resumo.total_colaboradores }}</strong>
+              <small>{{ teamState.resumo.com_os_aberta }} com O.S. em andamento</small>
+            </article>
+            <article class="team-kpi-card is-ice">
+              <span>O.S. em andamento</span>
+              <strong>{{ teamState.resumo.total_em_andamento }}</strong>
+              <small>Atribuídas na equipe</small>
+            </article>
+            <article class="team-kpi-card is-mint">
+              <span>Concluídas no período</span>
+              <strong>{{ teamState.resumo.total_concluidas }}</strong>
+              <small>{{ teamState.dias ? 'Últimos ' + teamState.dias + ' dias' : 'Todo o histórico' }}</small>
+            </article>
+            <button type="button" class="team-kpi-card is-clickable" :class="{'is-warn': teamState.resumo.sem_responsavel > 0}" @click="openDashboardOrders('livres')">
+              <span>Sem responsável</span>
+              <strong>{{ teamState.resumo.sem_responsavel }}</strong>
+              <small>Ver fila aberta →</small>
+            </button>
+          </div>
+
+          <div class="team-toolbar">
+            <div class="asset-search-wrap">
+              <span class="asset-search-icon" aria-hidden="true">🔍</span>
+              <input class="filter-input" type="search" v-model="teamState.search" aria-label="Buscar colaborador" placeholder="Buscar por nome, cargo ou empresa…" />
+            </div>
+            <div class="team-filter-pills" role="group" aria-label="Filtrar colaboradores">
+              <button type="button" class="btn btn-ghost btn-sm" :class="{active: teamState.filter === 'todos'}" @click="teamState.filter = 'todos'">Todos</button>
+              <button type="button" class="btn btn-ghost btn-sm" :class="{active: teamState.filter === 'com_os'}" @click="teamState.filter = 'com_os'">Com O.S. aberta</button>
+              <button type="button" class="btn btn-ghost btn-sm" :class="{active: teamState.filter === 'livres'}" @click="teamState.filter = 'livres'">Disponíveis</button>
+            </div>
+          </div>
+
+          <div v-if="teamState.error" class="telemetry-notice" role="alert">{{ teamState.error }} <button class="btn btn-ghost btn-sm" @click="fetchEquipe()">Tentar novamente</button></div>
+          <div v-if="teamState.busy && !teamState.colaboradores.length" class="loading"><div class="spinner"></div>Carregando equipe…</div>
+          <div v-else-if="!filteredTeamMembers.length" class="empty">
+            <div class="empty-icon">👥</div>
+            <strong>Nenhum colaborador encontrado</strong>
+            <p>{{ teamState.search || teamState.filter !== 'todos' ? 'Ajuste a busca ou filtro para visualizar a equipe.' : 'Nenhum técnico ou gestor cadastrado nesta empresa.' }}</p>
+          </div>
+          <div v-else class="team-workspace">
+            <aside class="team-list-panel" aria-label="Lista de colaboradores">
+              <button v-for="m in filteredTeamMembers" :key="m.id" type="button" class="team-member-item" :class="{active: selectedTeamMember?.id === m.id}" @click="teamState.selectedId = m.id">
+                <div class="team-member-ava">
+                  <img v-if="m.foto_perfil" :src="m.foto_perfil" alt="" />
+                  <span v-else>{{ (m.nome || '?')[0].toUpperCase() }}</span>
+                </div>
+                <div class="team-member-info">
+                  <strong>{{ m.nome }}</strong>
+                  <small>{{ m.cargo || (m.tipo_usuario === 'tecnico' ? 'Técnico' : m.tipo_usuario === 'gestor' ? 'Gestor' : 'Admin') }}<template v-if="isAdmin && !globalEmpresa && m.empresa_nome"> · {{ m.empresa_nome }}</template></small>
+                  <div class="team-member-counts">
+                    <span class="team-count-pill" :class="{'is-active': m.em_andamento_count > 0}">{{ m.em_andamento_count }} em andamento</span>
+                    <span class="team-count-done">{{ m.concluidas_count }} concluída(s)</span>
+                  </div>
+                </div>
+              </button>
+            </aside>
+
+            <section v-if="selectedTeamMember" class="team-detail-panel" aria-label="Detalhes do colaborador">
+              <header class="team-detail-header">
+                <div class="team-detail-identity">
+                  <div class="team-member-ava is-lg">
+                    <img v-if="selectedTeamMember.foto_perfil" :src="selectedTeamMember.foto_perfil" alt="" />
+                    <span v-else>{{ (selectedTeamMember.nome || '?')[0].toUpperCase() }}</span>
+                  </div>
+                  <div>
+                    <div class="team-detail-badges">
+                      <span class="badge" :class="selectedTeamMember.tipo_usuario === 'tecnico' ? 'badge-blue' : 'badge-yellow'">{{ selectedTeamMember.tipo_usuario }}</span>
+                      <span v-if="selectedTeamMember.empresa_nome" class="team-company-chip">🏢 {{ selectedTeamMember.empresa_nome }}</span>
+                    </div>
+                    <h2>{{ selectedTeamMember.nome }}</h2>
+                    <p>{{ [selectedTeamMember.cargo, selectedTeamMember.email, selectedTeamMember.telefone].filter(Boolean).join(' · ') || '@' + selectedTeamMember.username }}</p>
+                  </div>
+                </div>
+                <button class="btn btn-ghost btn-sm" @click="openCollaboratorOrders(selectedTeamMember)">Ver na fila de O.S. →</button>
+              </header>
+
+              <div class="team-member-stats">
+                <div><span>Com ele agora</span><strong>{{ selectedTeamMember.em_andamento_count }}</strong></div>
+                <div><span>Concluídas no período</span><strong>{{ selectedTeamMember.concluidas_count }}</strong></div>
+                <div><span>Última conclusão</span><strong>{{ selectedTeamMember.ultima_conclusao ? fmtShortDate(selectedTeamMember.ultima_conclusao) : 'Sem registro' }}</strong></div>
+              </div>
+
+              <nav class="team-detail-tabs" role="tablist" aria-label="Ordens do colaborador">
+                <button type="button" role="tab" :aria-selected="teamState.tab === 'em_andamento'" :class="{active: teamState.tab === 'em_andamento'}" @click="teamState.tab = 'em_andamento'">
+                  Em andamento <span>{{ selectedTeamMember.em_andamento_count }}</span>
+                </button>
+                <button type="button" role="tab" :aria-selected="teamState.tab === 'concluidas'" :class="{active: teamState.tab === 'concluidas'}" @click="teamState.tab = 'concluidas'">
+                  Já realizadas <span>{{ selectedTeamMember.concluidas_count }}</span>
+                </button>
+              </nav>
+
+              <div v-if="teamState.tab === 'em_andamento'" class="team-orders-list">
+                <div v-if="!selectedTeamMember.ordens_em_andamento.length" class="live-placeholder">Nenhuma O.S. em andamento com este colaborador.</div>
+                <article v-for="o in selectedTeamMember.ordens_em_andamento" :key="'open-' + o.id" class="team-order-card" :class="{'has-risk': o.risco_seguranca}">
+                  <div class="team-order-main">
+                    <div class="team-order-meta">
+                      <span class="os-id-pill">#{{ o.id }}</span>
+                      <span class="badge" :class="prioridadeBadge(o.prioridade)">{{ prioridadeLabel(o.prioridade) }}</span>
+                      <span class="os-type-pill" :class="'is-' + o.tipo_os">{{ orderTypeLabel(o.tipo_os) }}</span>
+                      <span v-if="o.risco_seguranca" class="os-risk-pill">⚠ Risco</span>
+                    </div>
+                    <strong>{{ o.equipamento_nome }} <span v-if="o.setor" class="team-order-sector">· 📍 {{ o.setor }}</span></strong>
+                    <p>{{ o.titulo }}</p>
+                    <small>Aberta {{ fmtRelativeAge(o.data_abertura) }} · {{ fmtShortDate(o.data_abertura) }}</small>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" @click="openOrderDetails(o)">Abrir O.S. →</button>
+                </article>
+              </div>
+
+              <div v-else class="team-orders-list">
+                <div v-if="!selectedTeamMember.ordens_concluidas.length" class="live-placeholder">Nenhuma O.S. concluída no período selecionado.</div>
+                <article v-for="o in selectedTeamMember.ordens_concluidas" :key="'done-' + o.id" class="team-order-card is-done">
+                  <div class="team-order-main">
+                    <div class="team-order-meta">
+                      <span class="os-id-pill">#{{ o.id }}</span>
+                      <span class="badge badge-green">✓ Concluída</span>
+                      <span class="os-type-pill" :class="'is-' + o.tipo_os">{{ orderTypeLabel(o.tipo_os) }}</span>
+                      <span v-if="o.duracao_horas != null" class="team-duration-chip">⏱ {{ metric(o.duracao_horas, ' h') }}</span>
+                    </div>
+                    <strong>{{ o.equipamento_nome }} <span v-if="o.setor" class="team-order-sector">· 📍 {{ o.setor }}</span></strong>
+                    <p class="team-order-title">{{ o.titulo }}</p>
+                    <p v-if="o.servico_realizado" class="team-service-done">{{ o.servico_realizado }}</p>
+                    <small>Concluída em {{ o.data_conclusao ? fmtDate(o.data_conclusao) : '—' }}<template v-if="o.custo_total != null"> · Custo: {{ fmtCurrency(o.custo_total) }}</template></small>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" @click="openOrderDetails(o)">Abrir O.S. →</button>
+                </article>
+              </div>
+            </section>
+          </div>
+        </section>
+
         <!-- Telemetria: histórico de leituras e cadastro de sensores. -->
         <section v-if="view==='telemetria'" class="telemetry-workspace">
           <header class="telemetry-heading">
@@ -902,64 +1184,199 @@
           </div>
         </section>
 
-        <!-- Tendências: gráfico em destaque, sensores e evidências sob demanda. -->
+        <!-- Tendências: visão didática, triagem rápida e visibilidade direta de O.S. -->
         <section v-if="view==='tendencias'" class="telemetry-workspace trends-workspace trends-focus">
           <header class="telemetry-heading trends-heading">
-            <div><h1>Tendências</h1><p class="trends-page-caption">Selecione o equipamento e acompanhe seus sensores.</p></div>
-            <div class="telemetry-actions"><span class="trends-refresh-note" role="status">{{ trendMonitor.busy || trendPage.busy ? 'Atualizando…' : 'Análise a cada 30 s' }}</span><button v-if="isAdmin" class="btn btn-ghost btn-sm" @click="openTrendConfig(null,null)">Configuração global</button></div>
+            <div>
+              <p class="dashboard-eyebrow">MONITORAMENTO PREDITIVO</p>
+              <h1>Tendências</h1>
+              <p class="trends-page-caption">Acompanhe o comportamento ao vivo ou a curva de previsão e veja imediatamente se já existe O.S. aberta.</p>
+            </div>
+            <div class="telemetry-actions">
+              <span class="trends-refresh-note" role="status">{{ trendMonitor.busy || trendPage.busy ? 'Atualizando…' : 'Atualiza a cada 30 s' }}</span>
+              <button v-if="isAdmin" class="btn btn-ghost btn-sm" @click="openTrendConfig(null,null)">Configuração global</button>
+            </div>
           </header>
+
+          <div class="trends-triage-strip" role="group" aria-label="Triagem rápida de tendências">
+            <button type="button" class="trends-triage-chip" :class="{active: trendQuickFilterActive('todos')}" @click="applyTrendQuickFilter('todos')">
+              <span>Todos sensores</span><strong>{{ trendAllSummary.total }}</strong>
+            </button>
+            <button type="button" class="trends-triage-chip is-warn" :class="{active: trendQuickFilterActive('anomalous')}" @click="applyTrendQuickFilter('anomalous')">
+              <span>⚠ Em anomalia</span><strong>{{ trendAllSummary.anomalous }}</strong>
+            </button>
+            <button type="button" class="trends-triage-chip is-ice" :class="{active: trendQuickFilterActive('open_os')}" @click="applyTrendQuickFilter('open_os')">
+              <span>📋 Com O.S. aberta</span><strong>{{ trendAllSummary.withOpenOrder }}</strong>
+            </button>
+            <button type="button" class="trends-triage-chip is-mint" :class="{active: trendQuickFilterActive('normal')}" @click="applyTrendQuickFilter('normal')">
+              <span>✓ Sem anomalia</span><strong>{{ trendAllSummary.normal }}</strong>
+            </button>
+            <button type="button" class="trends-triage-chip" :class="{active: trendQuickFilterActive('insufficient')}" @click="applyTrendQuickFilter('insufficient')">
+              <span>⏳ Aguardando dados</span><strong>{{ trendAllSummary.insufficient }}</strong>
+            </button>
+          </div>
+
           <div v-if="trendPage.error" role="alert" class="telemetry-notice">{{ trendPage.error }} <button class="btn btn-ghost btn-sm" @click="fetchTrends">Tentar novamente</button></div>
+
           <div class="trends-context-toolbar" aria-label="Equipamento, sensor e filtros">
             <details class="trends-context-picker" name="trend-context" @keydown.esc.stop.prevent="$event.currentTarget.open = false; $event.currentTarget.querySelector('summary').focus()">
               <summary id="trend-equipment-picker"><span>Equipamento</span><strong>{{ trendEquipments.find(e => Number(e.id) === Number(trendPage.equipment))?.nome || (trendPage.busy ? 'Carregando…' : 'Nenhum equipamento') }}</strong><i aria-hidden="true">⌄</i></summary>
-              <div class="trends-picker-options"><label class="sr-only" for="trend-equipment-search">Buscar equipamento</label><input id="trend-equipment-search" class="filter-input" type="search" v-model="trendPage.equipmentSearch" placeholder="Buscar equipamento"><div class="trends-picker-list"><button v-for="eq in trendEquipmentOptions" :key="eq.id" :aria-pressed="Number(trendPage.equipment) === Number(eq.id)" @click="selectTrendEquipment(eq.id,$event)"><span>{{ eq.nome }}</span><small v-if="eq.setor">{{ eq.setor }}</small></button><p v-if="!trendEquipmentOptions.length">Nenhum equipamento encontrado.</p></div></div>
+              <div class="trends-picker-options"><label class="sr-only" for="trend-equipment-search">Buscar equipamento</label><input id="trend-equipment-search" class="filter-input" type="search" v-model="trendPage.equipmentSearch" placeholder="Buscar equipamento"><div class="trends-picker-list"><button v-for="eq in trendEquipmentOptions" :key="eq.id" :aria-pressed="Number(trendPage.equipment) === Number(eq.id)" @click="selectTrendEquipment(eq.id,$event)"><span class="trends-picker-row"><strong>{{ eq.nome }}</strong><span class="trends-picker-badges"><em v-if="eq.anomalousCount" class="is-warn">⚠ {{ eq.anomalousCount }}</em><em v-if="eq.openOrderCount" class="is-ice">O.S. {{ eq.openOrderCount }}</em></span></span><small v-if="eq.setor">{{ eq.setor }}</small></button><p v-if="!trendEquipmentOptions.length">Nenhum equipamento encontrado.</p></div></div>
             </details>
             <details class="trends-context-picker" name="trend-context" @keydown.esc.stop.prevent="$event.currentTarget.open = false; $event.currentTarget.querySelector('summary').focus()">
               <summary id="trend-sensor-picker"><span>Sensor</span><strong>{{ selectedTrend?.sensor_info.nome || (trendPage.busy ? 'Carregando…' : 'Nenhum sensor disponível') }}</strong><i aria-hidden="true">⌄</i></summary>
-              <div class="trends-picker-options"><label class="sr-only" for="trend-sensor-search">Buscar sensor</label><input id="trend-sensor-search" class="filter-input" type="search" v-model="trendPage.sensorSearch" placeholder="Buscar sensor"><div class="trends-picker-list"><button v-for="sensor in trendSensorOptions" :key="sensor.id" :aria-pressed="Number(trendPage.sensor) === Number(sensor.id)" @click="selectTrendSensor(sensor.id,$event)"><span>{{ sensor.nome }}</span><small>{{ sensor.tipo_display }} · {{ sensor.unidade_medida }}</small></button><p v-if="!trendSensorOptions.length">Nenhum sensor encontrado.</p></div></div>
+              <div class="trends-picker-options"><label class="sr-only" for="trend-sensor-search">Buscar sensor</label><input id="trend-sensor-search" class="filter-input" type="search" v-model="trendPage.sensorSearch" placeholder="Buscar sensor"><div class="trends-picker-list"><button v-for="sensor in trendSensorOptions" :key="sensor.id" :aria-pressed="Number(trendPage.sensor) === Number(sensor.id)" @click="selectTrendSensor(sensor.id,$event)"><span class="trends-picker-row"><strong>{{ sensor.nome }}</strong><span class="trends-picker-badges"><em v-if="trendSensorBadgeInfo(sensor.id).anomalous" class="is-warn">⚠</em><em v-if="trendSensorBadgeInfo(sensor.id).openOrders" class="is-ice">O.S.</em></span></span><small>{{ sensor.tipo_display }} · {{ sensor.unidade_medida }}</small></button><p v-if="!trendSensorOptions.length">Nenhum sensor encontrado.</p></div></div>
             </details>
             <div class="trends-toolbar-actions"><button id="trend-filter-toggle" class="btn btn-ghost" :class="{active:trendPage.filtersOpen || trendFilterCount}" :aria-expanded="trendPage.filtersOpen" aria-controls="trend-filter-panel" @click="toggleTrendFilters">Filtros <span v-if="trendFilterCount" class="trends-filter-count">{{ trendFilterCount }}</span></button><button class="btn btn-ghost" :disabled="trendPage.busy" @click="fetchTrends" aria-label="Atualizar tendências" title="Atualizar tendências">↻</button></div>
           </div>
+
           <section v-if="trendPage.filtersOpen" id="trend-filter-panel" class="trends-filter-panel" aria-label="Filtros de tendências">
             <label for="trends-sensor-search">Buscar no equipamento<input id="trends-sensor-search" class="filter-input" type="search" v-model="trendPage.search" @input="applyTrendFilters()" placeholder="Nome ou tipo do sensor"></label>
             <label for="trend-condition-filter">Condição<select id="trend-condition-filter" class="filter-select" v-model="trendPage.condition" @change="applyTrendFilters()"><option value="">Todas as condições</option><option value="anomalous">Anomalia confirmada</option><option value="normal">Sem tendência anormal</option><option value="insufficient">Aguardando dados</option><option value="disabled">Análise desativada</option></select></label>
             <label for="trend-order-filter">O.S. preditiva<select id="trend-order-filter" class="filter-select" title="Considera as O.S. disponíveis para seu perfil" v-model="trendPage.orderFilter" @change="applyTrendFilters()"><option value="">Todos os sensores</option><option value="open">Com O.S. aberta</option><option value="history">Com histórico de O.S.</option><option value="none">Sem O.S.</option></select></label>
             <button class="btn btn-ghost btn-sm" :disabled="!trendFilterCount" @click="clearTrendFilters">Limpar filtros</button>
           </section>
-          <div v-if="trendFilterCount" class="trends-active-filter"><span>{{ trendCount }} {{ trendCount === 1 ? 'sensor encontrado' : 'sensores encontrados' }} neste equipamento</span><button v-if="!trendPage.filtersOpen" class="btn btn-ghost btn-sm" @click="clearTrendFilters">Limpar filtros</button></div>
+
+          <div v-if="trendFilterCount" class="trends-active-filter"><span>{{ trendCount }} {{ trendCount === 1 ? 'sensor encontrado' : 'sensores encontrados' }}</span><button v-if="!trendPage.filtersOpen" class="btn btn-ghost btn-sm" @click="clearTrendFilters">Limpar filtros</button></div>
+
           <div class="trends-layout">
             <section v-if="selectedTrend" id="trend-live-monitor" class="telemetry-panel trends-main" :key="globalEmpresa + ':' + selectedTrend.sensor_id">
               <header class="trends-selection-heading">
-                <div class="trends-selection-identity"><span class="trends-context-label">Equipamento selecionado</span><h2>{{ selectedTrend.sensor_info.equipamento_nome }}</h2><div class="trends-selection-meta"><span><small>Setor</small>{{ selectedTrend.sensor_info.setor || 'Não informado' }}</span><span><small>Sensor</small>{{ selectedTrend.sensor_info.nome }} <em>{{ selectedTrend.sensor_info.tipo_display }}</em></span></div></div>
-                <div class="trends-current-reading"><span class="trends-context-label">Última leitura do sensor</span><template v-if="trendLatestReading"><strong>{{ formatNumber(trendLatestReading.valor) }} <small>{{ selectedTrend.sensor_info.unidade_medida }}</small></strong><time :datetime="trendLatestReading.timestamp">{{ fmtDate(trendLatestReading.timestamp) }}</time></template><template v-else><strong class="trends-no-reading">Sem leituras</strong><span>Aguardando a primeira medição.</span></template></div>
+                <div class="trends-selection-identity">
+                  <span class="trends-context-label">Equipamento e sensor em foco</span>
+                  <h2>{{ selectedTrend.sensor_info.equipamento_nome }}</h2>
+                  <div class="trends-selection-meta">
+                    <span><small>Setor</small>{{ selectedTrend.sensor_info.setor || 'Não informado' }}</span>
+                    <span><small>Sensor</small>{{ selectedTrend.sensor_info.nome }} <em>{{ selectedTrend.sensor_info.tipo_display }}</em></span>
+                    <span><small>Limite</small>{{ formatNumber(selectedTrend.sensor_info.limite_alerta) }} {{ selectedTrend.sensor_info.unidade_medida }}</span>
+                  </div>
+                </div>
+                <div class="trends-sensor-actions">
+                  <span v-if="trendDemo.session?.sensor_id === selectedTrend.sensor_id" class="badge badge-gray">Modo de teste · {{ trendDemo.session.passo }}/{{ trendDemo.session.total_passos }}</span>
+                  <button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" @click="openTrendConfig(selectedTrend.sensor_id,selectedTrend.sensor_info.equipamento_id)">⚙ Ajustar análise</button>
+                </div>
               </header>
-              <div class="trends-selection-status"><div class="trends-overview"><span :class="['telemetry-condition',trendCondition(selectedTrend)]">{{ trendConditionLabel(selectedTrend) }}</span><span>Limite superior <strong>{{ formatNumber(selectedTrend.sensor_info.limite_alerta) }} {{ selectedTrend.sensor_info.unidade_medida }}</strong></span><span v-if="trendDemo.session?.sensor_id === selectedTrend.sensor_id" class="badge badge-gray">Modo de teste · {{ trendDemo.session.passo }}/{{ trendDemo.session.total_passos }}</span></div><div class="trends-sensor-actions"><button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" @click="openTrendConfig(selectedTrend.sensor_id,selectedTrend.sensor_info.equipamento_id)">Ajustar análise</button></div></div>
+
+              <!-- 4 KPIs didáticos no topo -->
+              <div class="trends-kpi-strip">
+                <article class="trends-kpi-card">
+                  <span class="trends-kpi-label">Leitura atual</span>
+                  <template v-if="trendLatestReading">
+                    <strong class="trends-kpi-val is-ice">{{ formatNumber(trendLatestReading.valor) }} <small>{{ selectedTrend.sensor_info.unidade_medida }}</small></strong>
+                    <div v-if="trendReadingLimitPct" class="trends-kpi-meter" :class="'is-' + trendReadingLimitPct.tone">
+                      <span :style="{ width: trendReadingLimitPct.width + '%' }"></span>
+                    </div>
+                    <small>{{ fmtDate(trendLatestReading.timestamp) }}{{ trendReadingLimitPct ? ' · ' + formatNumber(trendReadingLimitPct.pct) + '% do limite' : '' }}</small>
+                  </template>
+                  <template v-else>
+                    <strong class="trends-kpi-val">Sem leituras</strong>
+                    <small>Aguardando medição</small>
+                  </template>
+                </article>
+
+                <article class="trends-kpi-card" :class="'is-' + trendCondition(selectedTrend)">
+                  <span class="trends-kpi-label">Tendência oficial</span>
+                  <strong class="trends-kpi-val">{{ trendConditionLabel(selectedTrend) }}</strong>
+                  <small>{{ trendDirection(selectedTrend) === '—' ? 'Critérios em verificação' : 'Direção: ' + trendDirection(selectedTrend) }}<template v-if="selectedTrend.slope_per_hour != null && !selectedTrend.insufficient_data && selectedTrend.analysis_enabled"> ({{ selectedTrend.slope_per_hour > 0 ? '+' : '' }}{{ formatNumber(selectedTrend.slope_per_hour) }} {{ selectedTrend.sensor_info.unidade_medida }}/h)</template></small>
+                </article>
+
+                <article class="trends-kpi-card" :class="'tone-' + trendKpiPrediction.tone">
+                  <span class="trends-kpi-label">Previsão p/ limite</span>
+                  <strong class="trends-kpi-val">{{ trendKpiPrediction.label }}</strong>
+                  <small>{{ trendKpiPrediction.sub }}</small>
+                </article>
+
+                <article class="trends-kpi-card" :class="{'is-has-os': trendOpenOrders.loaded && trendOpenOrders.count > 0}">
+                  <span class="trends-kpi-label">O.S. aberta</span>
+                  <template v-if="trendOpenOrders.busy && !trendOpenOrders.loaded">
+                    <strong class="trends-kpi-val">Consultando…</strong>
+                    <small>Verificando fila do sensor</small>
+                  </template>
+                  <template v-else-if="trendOpenOrders.loaded && trendOpenOrders.count > 0">
+                    <strong class="trends-kpi-val">{{ trendOpenOrders.count }} {{ trendOpenOrders.count === 1 ? 'aberta' : 'abertas' }}</strong>
+                    <div class="trends-kpi-os-action">
+                      <button type="button" class="btn btn-primary btn-sm" @click="openOrderDetails(trendOpenOrders.rows[0])">Abrir #{{ trendOpenOrders.rows[0].id }} ↗</button>
+                      <button v-if="trendOpenOrders.count > 1" type="button" class="btn btn-ghost btn-sm" @click="showAllTrendOrders">Ver todas</button>
+                    </div>
+                  </template>
+                  <template v-else-if="trendOpenOrders.error && !trendOpenOrders.loaded">
+                    <strong class="trends-kpi-val">Indisponível</strong>
+                    <button type="button" class="btn btn-ghost btn-sm" @click="loadTrendOpenOrders">Tentar novamente</button>
+                  </template>
+                  <template v-else>
+                    <strong class="trends-kpi-val">Nenhuma</strong>
+                    <small>Sem O.S. aberta para este sensor</small>
+                  </template>
+                </article>
+              </div>
+
               <div v-if="trendPage.expanded" class="trends-chart-backdrop" @click="closeExpandedTrendChart"></div>
               <div class="trends-chart-shell" :class="{'is-expanded':trendPage.expanded}" :role="trendPage.expanded ? 'dialog' : undefined" :aria-modal="trendPage.expanded ? 'true' : undefined" :aria-label="trendPage.expanded ? 'Gráfico ampliado de ' + selectedTrend.sensor_info.nome : undefined" @keydown="trendPage.expanded && trendDialogKeydown($event,closeExpandedTrendChart)">
                 <header v-if="trendPage.expanded" class="trends-expanded-heading"><div><strong>{{ selectedTrend.sensor_info.nome }}</strong><span>{{ selectedTrend.sensor_info.equipamento_nome }}</span></div><button id="trend-chart-shrink" class="btn btn-ghost btn-sm" @click="closeExpandedTrendChart">Fechar gráfico ×</button></header>
-                <div class="trends-plot-toolbar"><nav class="trends-chart-tabs" aria-label="Gráfico exibido"><button :aria-pressed="trendPage.chartMode === 'live'" @click="trendPage.chartMode = 'live'">Ao vivo</button><button :aria-pressed="trendPage.chartMode === 'analysis'" @click="trendPage.chartMode = 'analysis'">Previsão para manutenção</button></nav><button id="trend-chart-expand" v-if="!trendPage.expanded" class="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-label="Ampliar gráfico" @click="expandTrendChart"><span class="trends-expand-label">Ampliar gráfico</span> <span aria-hidden="true">⤢</span></button></div>
-                <div class="trends-mode-explanation"><span v-if="trendPage.chartMode === 'live'">Acompanhe as leituras recentes.</span><template v-else><span>Usa pelo menos {{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }} de histórico para estimar quando o limite pode ser atingido.</span><span class="trends-forecast-state">{{ trendForecastState(selectedTrend) }}</span></template></div>
+                <div class="trends-plot-toolbar">
+                  <nav class="trends-chart-tabs trends-segmented" aria-label="Gráfico exibido">
+                    <button :aria-pressed="trendPage.chartMode === 'live'" @click="trendPage.chartMode = 'live'">● Tempo real (5 s)</button>
+                    <button :aria-pressed="trendPage.chartMode === 'analysis'" @click="trendPage.chartMode = 'analysis'">↗ Curva de tendência ({{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }}+)</button>
+                  </nav>
+                  <div class="trends-plot-toolbar-right">
+                    <span class="trends-forecast-state">{{ trendForecastState(selectedTrend) }}</span>
+                    <button id="trend-chart-expand" v-if="!trendPage.expanded" class="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-label="Ampliar gráfico" @click="expandTrendChart"><span class="trends-expand-label">Ampliar</span> <span aria-hidden="true">⤢</span></button>
+                  </div>
+                </div>
                 <div v-if="trendPage.chartMode === 'live'" class="trends-chart-context"><live-chart :api="api" :empresa="globalEmpresa" :selected-sensor="selectedTrend.sensor_info" :show-reading="false" @reading-update="receiveTrendReading" :clean="true" :large="true" :expanded="trendPage.expanded"></live-chart></div>
                 <div v-else class="trends-chart-context"><measurement-sample v-if="selectedTrend.readings_summary.length" :readings="selectedTrend.readings_summary" :sensor="selectedTrend.sensor_info" :analysis="selectedTrend" :clean="true" :large="true" :expanded="trendPage.expanded" :horizon-minutes="selectedTrend.config_used.antecedencia_os_minutos"></measurement-sample><div v-else class="empty">Aguardando as primeiras leituras.</div><p v-if="selectedTrend.insufficient_data" class="trends-history-progress">{{ trendHistoryProgress(selectedTrend) }}</p></div>
               </div>
-              <p v-if="trendPage.chartMode === 'live'" class="trends-exploratory-note">A projeção roxa é exploratória: usa o período do gráfico, não confirma tendência nem abre O.S. <button class="trends-history-toggle" @click="showTrendCriteria">Ver critérios operacionais</button></p>
-              <section class="trends-current-analysis" aria-labelledby="trend-current-title">
-                <header><h3 id="trend-current-title">Análise atual</h3><button class="btn btn-ghost btn-sm" @click="showTrendCriteria">Critérios operacionais ↓</button></header>
-                <div class="trends-decision" :class="{'is-actionable':selectedTrend.intervention_recommended}"><div><span>Tendência para manutenção</span><strong>{{ trendInterventionLabel(selectedTrend) }}</strong></div><span v-if="selectedTrend.projected_breach_at && selectedTrend.intervention_reason !== 'expired_projection'">Limite estimado para {{ fmtTimestamp(selectedTrend.projected_breach_at) }}</span></div>
-                <div v-if="selectedTrend.limit_alert" class="trends-limit-notice"><span>Ocorrência por limite #{{ selectedTrend.limit_alert.id }} · {{ selectedTrend.limit_alert.current_level === 'normal' ? 'recuperação em confirmação' : 'em acompanhamento' }}</span><button class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:selectedTrend.limit_alert.id})">Ver ocorrência ↗</button></div>
-              </section>
-              <section class="trends-order-history trends-sensor-attendance" aria-labelledby="trend-attendance-title" :aria-busy="trendOpenOrders.busy">
-                <header><div><h3 id="trend-attendance-title">Atendimento do sensor</h3><p>A normalização da leitura não encerra a manutenção. Ordens abertas continuam aqui.</p></div><button v-if="trendOpenOrders.loaded && trendOpenOrders.count" class="btn btn-ghost btn-sm" @click="showAllTrendOrders">Ver todas ({{ trendOpenOrders.count }} {{ trendOpenOrders.count === 1 ? 'aberta' : 'abertas' }})</button></header>
-                <p v-if="trendOpenOrders.busy" role="status">Consultando ordens abertas…</p>
-                <p v-if="trendOpenOrders.error" role="alert">{{ trendOpenOrders.error }} <span v-if="trendOpenOrders.loaded">Exibindo a última consulta disponível.</span> <button class="btn btn-ghost btn-sm" @click="loadTrendOpenOrders">Tentar novamente</button></p>
-                <p v-if="trendOpenOrders.loaded && !trendOpenOrders.busy && !trendOpenOrders.error && !trendOpenOrders.count">Nenhuma O.S. aberta vinculada ao sensor.</p>
-                <article v-for="order in trendOpenOrders.rows" :key="order.id"><div class="trends-order-identity"><strong>#{{ order.id }} · {{ order.titulo }}</strong><small>{{ orderTypeLabel(order.tipo_os) }} · Aberta em {{ fmtTimestamp(order.data_abertura) }}</small></div><span class="order-status" :class="'is-' + order.status">{{ orderStatusLabel(order.status) }}</span><button class="btn btn-ghost btn-sm" @click="openOrderDetails(order)">Ver O.S. ↗</button></article>
-                <p v-if="trendOpenOrders.loaded && trendOpenOrders.count > 3" class="trends-evidence-note">Exibindo {{ trendOpenOrders.rows.length }} de {{ trendOpenOrders.count }} ordens abertas disponíveis para seu perfil.</p>
-              </section>
+
+              <!-- Grade 2 colunas: Situação da análise + O.S. abertas deste sensor -->
+              <div class="trends-ops-grid">
+                <section class="trends-current-analysis trends-ops-card" aria-labelledby="trend-current-title">
+                  <header>
+                    <h3 id="trend-current-title">Situação da análise</h3>
+                    <button class="btn btn-ghost btn-sm" @click="showTrendCriteria">Critérios ↓</button>
+                  </header>
+                  <div class="trends-decision" :class="{'is-actionable':selectedTrend.intervention_recommended}">
+                    <div>
+                      <span>Recomendação do sistema</span>
+                      <strong>{{ trendInterventionLabel(selectedTrend) }}</strong>
+                    </div>
+                    <span v-if="selectedTrend.projected_breach_at && selectedTrend.intervention_reason !== 'expired_projection'">Limite estimado: {{ fmtTimestamp(selectedTrend.projected_breach_at) }}</span>
+                  </div>
+                  <div v-if="selectedTrend.checks?.length" class="trends-checks-compact">
+                    <span v-for="check in selectedTrend.checks" :key="check.label" class="trends-check-pill" :class="{passed: check.passed}">{{ check.passed ? '✓' : '○' }} {{ check.label }}</span>
+                  </div>
+                  <div v-if="selectedTrend.limit_alert" class="trends-limit-notice">
+                    <span>Ocorrência por limite #{{ selectedTrend.limit_alert.id }} · {{ selectedTrend.limit_alert.current_level === 'normal' ? 'recuperação em confirmação' : 'em acompanhamento' }}</span>
+                    <button class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:selectedTrend.limit_alert.id})">Ver ocorrência ↗</button>
+                  </div>
+                </section>
+
+                <section class="trends-order-history trends-sensor-attendance trends-ops-card" aria-labelledby="trend-attendance-title" :aria-busy="trendOpenOrders.busy">
+                  <header>
+                    <div>
+                      <h3 id="trend-attendance-title">O.S. abertas deste sensor</h3>
+                      <p>Inclui corretivas e preditivas em andamento.</p>
+                    </div>
+                    <button v-if="trendOpenOrders.loaded && trendOpenOrders.count" class="btn btn-ghost btn-sm" @click="showAllTrendOrders">Ver todas ({{ trendOpenOrders.count }})</button>
+                  </header>
+                  <p v-if="trendOpenOrders.busy" role="status">Consultando ordens abertas…</p>
+                  <p v-if="trendOpenOrders.error" role="alert">{{ trendOpenOrders.error }} <span v-if="trendOpenOrders.loaded">Exibindo a última consulta disponível.</span> <button class="btn btn-ghost btn-sm" @click="loadTrendOpenOrders">Tentar novamente</button></p>
+                  <p v-if="trendOpenOrders.loaded && !trendOpenOrders.busy && !trendOpenOrders.error && !trendOpenOrders.count">Nenhuma O.S. aberta vinculada ao sensor.</p>
+                  <article v-for="order in trendOpenOrders.rows" :key="order.id">
+                    <div class="trends-order-identity">
+                      <strong>#{{ order.id }} · {{ order.titulo }}</strong>
+                      <small>{{ orderTypeLabel(order.tipo_os) }} · Aberta em {{ fmtShortDate(order.data_abertura) }}{{ order.responsavel_nome ? ' · ' + order.responsavel_nome : ' · Sem técnico' }}</small>
+                    </div>
+                    <span class="order-status" :class="'is-' + order.status">{{ orderStatusLabel(order.status) }}</span>
+                    <button class="btn btn-ghost btn-sm" @click="openOrderDetails(order)">Ver O.S. ↗</button>
+                  </article>
+                  <p v-if="trendOpenOrders.loaded && trendOpenOrders.count > 3" class="trends-evidence-note">Exibindo {{ trendOpenOrders.rows.length }} de {{ trendOpenOrders.count }} ordens abertas.</p>
+                </section>
+              </div>
+
               <details id="trend-sensor-history" class="trends-details trends-sensor-history" :open="trendHistory.open" @toggle="toggleTrendHistory">
                 <summary>Histórico do sensor <span>Ocorrências e ordens</span></summary>
                 <div class="trends-details-body">
-                  <p>Independente do período do gráfico. Inclui ocorrências normalizadas e ordens encerradas, conforme seu acesso. Uma mesma O.S. pode atender várias ocorrências.</p>
+                  <p>Inclui ocorrências normalizadas e ordens concluídas, conforme seu acesso.</p>
                   <nav class="trends-chart-tabs" aria-label="Histórico exibido"><button :aria-pressed="trendHistory.tab === 'occurrences'" @click="selectTrendHistoryTab('occurrences')">Ocorrências</button><button id="trend-history-orders" :aria-pressed="trendHistory.tab === 'orders'" @click="selectTrendHistoryTab('orders')">Ordens</button></nav>
                   <section v-if="trendHistory.tab === 'occurrences'" class="trends-occurrences" aria-label="Ocorrências do sensor" :aria-busy="trendOccurrences.busy">
                     <p v-if="trendOccurrences.busy" role="status">Consultando ocorrências…</p>
@@ -983,8 +1400,8 @@
                   </section>
                 </div>
               </details>
-              <details class="trends-details"><summary>Como é calculado <span>Regressão linear</span></summary><div class="trends-details-body"><p>A reta resume o ritmo das leituras selecionadas nos seus horários reais. A projeção parte da última medição e segue esse ritmo, se ele continuar.</p><div class="trends-formulas"><code>Reta ajustada: ŷ(t) = a + b × t</code><code>Ritmo b = Σ[(t − média(t)) × (y − média(y))] ÷ Σ[(t − média(t))²]</code><code>Valor futuro = último valor + b × horas futuras</code><code>Horas até o limite = (limite − último valor) ÷ b</code></div><p>t é o tempo em horas desde a primeira leitura; y é o valor medido; a = média(y) − b × média(t). O tempo até o limite é calculado para subida confirmada, abaixo do limite superior.</p><p v-if="selectedTrend.projected_breach_minutes > 0">Neste sensor: ({{ formatNumber(selectedTrend.limite_operacional) }} − {{ formatNumber(selectedTrend.current_value) }}) ÷ {{ formatNumber(selectedTrend.slope_per_hour) }} {{ selectedTrend.sensor_info.unidade_medida }}/h ≈ {{ trendMinutes(selectedTrend.projected_breach_minutes) }} após a última leitura.</p><p>R² mede o ajuste da reta aos dados; persistência mede a proporção de intervalos no mesmo sentido. Nenhum deles representa uma porcentagem de chance de quebra. A projeção estima alcance do limite, não uma data de falha.</p></div></details>
-              <details id="trend-operational-criteria" class="trends-details"><summary>Critérios operacionais e análise <span>{{ selectedTrend.readings_count }} leituras no ajuste</span></summary><div class="trends-details-body"><p>A tendência confirmada registra uma ocorrência. A O.S. preditiva abre automaticamente quando a previsão de alcançar o limite superior entra nas próximas {{ trendMinutes(selectedTrend.config_used.antecedencia_os_minutos) }}. A confirmação exige pelo menos {{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }} de histórico e {{ selectedTrend.config_used.minimo_leituras }} leituras; são tempos independentes. O período do gráfico não altera esses critérios.</p><p>Uma faixa de aviso por limite pode abrir uma corretiva antes da confirmação de tendência. A recuperação da leitura não conclui a O.S.</p><dl class="trends-analysis-facts"><div><dt>Leituras selecionadas / originais verificadas</dt><dd>{{ selectedTrend.readings_count }} / {{ selectedTrend.source_readings_count }}</dd></div><div><dt>Duração observada / mínima</dt><dd>{{ trendMinutes(selectedTrend.sample_duration_minutes) }} / {{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }}</dd></div><div><dt>Ritmo</dt><dd>{{ selectedTrend.insufficient_data || !selectedTrend.analysis_enabled ? 'Aguardando amostra' : formatNumber(selectedTrend.slope_per_hour) + ' ' + selectedTrend.sensor_info.unidade_medida + '/h' }}</dd></div><div><dt>Ajuste R² / persistência</dt><dd>{{ selectedTrend.r_squared == null ? '—' : Math.round(selectedTrend.r_squared * 100) + '% / ' + Math.round(selectedTrend.persistence_ratio * 100) + '%' }}</dd></div><div><dt>R² / persistência mínimos</dt><dd>{{ Math.round(selectedTrend.config_used.r2_minimo * 100) }}% / {{ Math.round(selectedTrend.config_used.persistencia_minima * 100) }}%</dd></div><div><dt>Sensibilidade / sentido anormal</dt><dd>{{ {alta:'Alta',media:'Média',baixa:'Baixa'}[selectedTrend.config_used.sensibilidade] || 'Não informada' }} / {{ {crescente:'Crescente',decrescente:'Decrescente',ambas:'Ambos'}[selectedTrend.config_used.direcao_alerta] || 'Não informado' }}</dd></div><div><dt>Configuração</dt><dd>{{ {sensor:'Específica do sensor',global:'Global',padrao:'Padrão do sistema'}[selectedTrend.config_used.source] }}</dd></div><div><dt>Analisado em</dt><dd>{{ fmtDate(selectedTrend.analyzed_at) }}</dd></div></dl><p v-if="selectedTrend.readings_summary.length">Período efetivo: {{ fmtDate(selectedTrend.readings_summary[0].timestamp) }} a {{ fmtDate(selectedTrend.readings_summary[selectedTrend.readings_summary.length-1].timestamp) }}.</p><p v-if="selectedTrend.sample_selection === 'time_distributed'">Amostra distribuída no tempo. A consistência também é verificada nas leituras originais; a seleção não fabrica histórico.</p><ul class="trends-check-list"><li v-for="check in selectedTrend.checks" :key="check.label"><span :class="{passed:check.passed}">{{ check.passed ? '✓' : '○' }}</span> {{ check.label }}</li></ul><button v-if="selectedTrend.active_alert_id" class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:selectedTrend.active_alert_id})">Ver alerta de tendência #{{ selectedTrend.active_alert_id }}</button></div></details>
+              <details id="trend-operational-criteria" class="trends-details"><summary>Critérios operacionais e análise <span>{{ selectedTrend.readings_count }} leituras no ajuste</span></summary><div class="trends-details-body"><p>A tendência confirmada registra ocorrência e abre O.S. preditiva quando o alcance do limite entra nas próximas {{ trendMinutes(selectedTrend.config_used.antecedencia_os_minutos) }}. Exige {{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }} de histórico e {{ selectedTrend.config_used.minimo_leituras }} leituras.</p><dl class="trends-analysis-facts"><div><dt>Leituras selecionadas / originais verificadas</dt><dd>{{ selectedTrend.readings_count }} / {{ selectedTrend.source_readings_count }}</dd></div><div><dt>Duração observada / mínima</dt><dd>{{ trendMinutes(selectedTrend.sample_duration_minutes) }} / {{ trendMinutes(selectedTrend.config_used.duracao_minima_minutos) }}</dd></div><div><dt>Ritmo</dt><dd>{{ selectedTrend.insufficient_data || !selectedTrend.analysis_enabled ? 'Aguardando amostra' : formatNumber(selectedTrend.slope_per_hour) + ' ' + selectedTrend.sensor_info.unidade_medida + '/h' }}</dd></div><div><dt>Ajuste R² / persistência</dt><dd>{{ selectedTrend.r_squared == null ? '—' : Math.round(selectedTrend.r_squared * 100) + '% / ' + Math.round(selectedTrend.persistence_ratio * 100) + '%' }}</dd></div><div><dt>R² / persistência mínimos</dt><dd>{{ Math.round(selectedTrend.config_used.r2_minimo * 100) }}% / {{ Math.round(selectedTrend.config_used.persistencia_minima * 100) }}%</dd></div><div><dt>Sensibilidade / sentido anormal</dt><dd>{{ {alta:'Alta',media:'Média',baixa:'Baixa'}[selectedTrend.config_used.sensibilidade] || 'Não informada' }} / {{ {crescente:'Crescente',decrescente:'Decrescente',ambas:'Ambos'}[selectedTrend.config_used.direcao_alerta] || 'Não informado' }}</dd></div><div><dt>Configuração</dt><dd>{{ {sensor:'Específica do sensor',global:'Global',padrao:'Padrão do sistema'}[selectedTrend.config_used.source] }}</dd></div><div><dt>Analisado em</dt><dd>{{ fmtDate(selectedTrend.analyzed_at) }}</dd></div></dl><p v-if="selectedTrend.readings_summary.length">Período efetivo: {{ fmtDate(selectedTrend.readings_summary[0].timestamp) }} a {{ fmtDate(selectedTrend.readings_summary[selectedTrend.readings_summary.length-1].timestamp) }}.</p><button v-if="selectedTrend.active_alert_id" class="btn btn-ghost btn-sm" @click="openAlertaDetails({id:selectedTrend.active_alert_id})">Ver alerta de tendência #{{ selectedTrend.active_alert_id }}</button></div></details>
+              <details class="trends-details"><summary>Fórmulas da regressão linear <span>Como o ritmo é calculado</span></summary><div class="trends-details-body"><div class="trends-formulas"><code>Reta ajustada: ŷ(t) = a + b × t</code><code>Ritmo b = Σ[(t − média(t)) × (y − média(y))] ÷ Σ[(t − média(t))²]</code><code>Horas até o limite = (limite − último valor) ÷ b</code></div><p v-if="selectedTrend.projected_breach_minutes > 0">Neste sensor: ({{ formatNumber(selectedTrend.limite_operacional) }} − {{ formatNumber(selectedTrend.current_value) }}) ÷ {{ formatNumber(selectedTrend.slope_per_hour) }} {{ selectedTrend.sensor_info.unidade_medida }}/h ≈ {{ trendMinutes(selectedTrend.projected_breach_minutes) }}.</p></div></details>
             </section>
             <section v-else class="telemetry-panel trends-main empty"><h2>{{ trendPage.busy ? 'Carregando análises…' : 'Nenhum sensor neste filtro' }}</h2><p>{{ trendPage.rows.length ? 'Altere o equipamento ou limpe os filtros para escolher outro sensor.' : 'Cadastre e ative um sensor para acompanhar suas leituras.' }}</p><button v-if="trendFilterCount" class="btn btn-primary" @click="clearTrendFilters">Limpar filtros</button></section>
           </div>
@@ -1853,7 +2270,7 @@
   </div>
 
   <div v-if="modal.open" class="modal-backdrop" @click.self="modal.open=false">
-    <div class="modal">
+    <div class="modal" :class="{'modal-wide': modal.type==='equipamento'}">
       <div class="modal-header">
         <div class="modal-title">{{ modal.title }}</div>
         <button class="modal-close" @click="modal.open=false">×</button>
@@ -1861,33 +2278,38 @@
       <div class="modal-body">
         <div v-if="formErrors._global" class="field-error-global">⚠ {{ formErrors._global }}</div>
 
-        <!-- EQUIPAMENTO -->
+        <!-- EQUIPAMENTO (compacto, sem rolagem excessiva + setor e sensores opcionais) -->
         <template v-if="modal.type==='equipamento'">
-          <div class="field-row">
+          <datalist id="eq-type-suggestions">
+            <option v-for="s in EQUIPMENT_TYPE_SUGGESTIONS" :key="s" :value="s"></option>
+          </datalist>
+          <datalist id="eq-sector-suggestions">
+            <option v-for="sec in availableSectors" :key="sec" :value="sec"></option>
+          </datalist>
+
+          <div class="eq-form-grid-3">
             <div class="field" :class="{hasError:formErrors.nome}">
               <label>Nome *</label>
               <input v-model="fd.nome" placeholder="Ex: Compressor AR-01" />
               <span v-if="formErrors.nome" class="field-error">{{ formErrors.nome }}</span>
             </div>
-            <div class="field" :class="{hasError:formErrors.tipo}">
-              <label>Tipo *</label>
-              <input v-model="fd.tipo" placeholder="Ex: Motor elétrico, Bomba Hidráulica" />
-              <span v-if="formErrors.tipo" class="field-error">{{ formErrors.tipo }}</span>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field"><label>Fabricante</label><input v-model="fd.fabricante" /></div>
-            <div class="field"><label>Modelo</label><input v-model="fd.modelo" placeholder="Ex: XR-2000" /></div>
-          </div>
-          <div class="field-row">
             <div class="field" :class="{hasError:formErrors.numero_serie}">
               <label>Número de Série *</label>
               <input v-model="fd.numero_serie" placeholder="Ex: SN-00001" />
               <span v-if="formErrors.numero_serie" class="field-error">{{ formErrors.numero_serie }}</span>
             </div>
-            <div class="field"><label>Data de Instalação</label><input type="date" v-model="fd.data_instalacao" /></div>
+            <div class="field" :class="{hasError:formErrors.tipo}">
+              <label>Tipo</label>
+              <input v-model="fd.tipo" list="eq-type-suggestions" placeholder="Ex: Motor Elétrico" />
+              <span v-if="formErrors.tipo" class="field-error">{{ formErrors.tipo }}</span>
+            </div>
           </div>
-          <div class="field-row">
+
+          <div class="eq-form-grid-3">
+            <div class="field">
+              <label>Setor / Localização</label>
+              <input v-model="fd._setor" list="eq-sector-suggestions" placeholder="Ex: Produção A (opcional)" />
+            </div>
             <div v-if="!isOperador" class="field" :class="{hasError:formErrors.status}">
               <label>Status</label>
               <select v-model="fd.status">
@@ -1896,28 +2318,6 @@
               </select>
               <span v-if="formErrors.status" class="field-error">{{ formErrors.status }}</span>
             </div>
-            <div class="field" :class="{hasError:formErrors.criticidade}">
-              <label>Criticidade</label>
-              <select v-model="fd.criticidade" :disabled="equipmentGuide.busy || !equipmentGuide.current?.revisao" @change="fd.aceitar_sugestao=false">
-                <option :value="null">Não avaliada</option>
-                <option value="A">A — Alta criticidade</option>
-                <option value="B">B — Média criticidade</option>
-                <option value="C">C — Baixa criticidade</option>
-              </select>
-              <span v-if="formErrors.criticidade" class="field-error">{{ formErrors.criticidade }}</span>
-            </div>
-          </div>
-          <div class="abc-guide">
-            <p v-if="!fd.empresa">Selecione a empresa para consultar os critérios ABC.</p><p v-else-if="equipmentGuide.busy" role="status">Carregando critérios…</p><p v-else-if="equipmentGuide.error" class="abc-error" role="alert">{{ equipmentGuide.error }} <button type="button" class="btn btn-ghost btn-sm" @click="loadEquipmentGuide">Tentar novamente</button></p>
-            <template v-else-if="equipmentGuide.current"><p><strong>{{ equipmentGuide.current.revisao ? 'Critérios validados · revisão ' + equipmentGuide.current.revisao : 'Sugestão de critérios — pendente de validação' }}</strong></p><details><summary>Consultar critérios A/B/C</summary><p><strong>A:</strong> {{ equipmentGuide.current.criterio_a }}</p><p><strong>B:</strong> {{ equipmentGuide.current.criterio_b }}</p><p><strong>C:</strong> {{ equipmentGuide.current.criterio_c }}</p><p v-if="equipmentGuide.current.revisao">Validados por {{ equipmentGuide.current.representante_manutencao }} em {{ equipmentGuide.current.data_validacao }}.</p></details><p v-if="!equipmentGuide.current.revisao">Registre a validação da manutenção para classificar. O equipamento pode ser salvo como não avaliado.</p><button type="button" class="btn btn-ghost btn-sm" @click="openCriteria(fd.empresa)">Gerenciar critérios da empresa</button></template>
-          </div>
-          <div v-if="equipmentGuide.types.length" class="field"><label>Tipo do catálogo (opcional)</label><select v-model.number="fd.tipo_equipamento" @change="fd.aceitar_sugestao=false"><option :value="null">Sem tipo do catálogo</option><option v-for="t in equipmentGuide.types" :key="t.id" :value="t.id">{{ t.nome }}{{ t.criticidade_padrao ? ' · sugestão ' + t.criticidade_padrao : '' }}</option></select><button v-if="equipmentGuide.types.some(t=>t.id===fd.tipo_equipamento && t.criticidade_padrao)" type="button" class="btn btn-ghost btn-sm" :disabled="!equipmentGuide.current?.revisao" @click="acceptEquipmentSuggestion">Aceitar classe sugerida</button><small>A sugestão só é aplicada ao aceitar e justificar a avaliação.</small></div>
-          <div class="field" :class="{hasError:formErrors.justificativa_criticidade}">
-            <label>Justificativa da criticidade</label>
-            <textarea v-model="fd.justificativa_criticidade" placeholder="Segurança, meio ambiente, produção, redundância, qualidade e recuperação."></textarea>
-            <span v-if="formErrors.justificativa_criticidade" class="field-error">{{ formErrors.justificativa_criticidade }}</span>
-          </div>
-          <div class="field-row">
             <div class="field" :class="{hasError:formErrors.empresa}">
               <label>Empresa *</label>
               <select v-model.number="fd.empresa" :disabled="!!modal.editId || !isAdmin" @change="fd.tipo_equipamento=null;fd.aceitar_sugestao=false;loadEquipmentGuide()">
@@ -1926,7 +2326,82 @@
               </select>
               <span v-if="formErrors.empresa" class="field-error">{{ formErrors.empresa }}</span>
             </div>
-            <div class="field"></div>
+          </div>
+
+          <details class="eq-form-disclosure">
+            <summary>Dados complementares (fabricante, modelo, instalação)</summary>
+            <div class="eq-form-grid-3" style="margin-top:10px;">
+              <div class="field"><label>Fabricante</label><input v-model="fd.fabricante" placeholder="Ex: WEG" /></div>
+              <div class="field"><label>Modelo</label><input v-model="fd.modelo" placeholder="Ex: XR-2000" /></div>
+              <div class="field"><label>Data de Instalação</label><input type="date" v-model="fd.data_instalacao" /></div>
+            </div>
+          </details>
+
+          <div class="eq-form-abc-compact">
+            <div class="eq-form-grid-2">
+              <div class="field" :class="{hasError:formErrors.criticidade}">
+                <label>Criticidade ABC</label>
+                <select v-model="fd.criticidade" :disabled="equipmentGuide.busy || !equipmentGuide.current?.revisao" @change="fd.aceitar_sugestao=false">
+                  <option :value="null">Não avaliada</option>
+                  <option value="A">A — Alta criticidade</option>
+                  <option value="B">B — Média criticidade</option>
+                  <option value="C">C — Baixa criticidade</option>
+                </select>
+                <span v-if="formErrors.criticidade" class="field-error">{{ formErrors.criticidade }}</span>
+              </div>
+              <div v-if="equipmentGuide.types.length" class="field">
+                <label>Tipo do catálogo (opcional)</label>
+                <div class="eq-catalog-inline">
+                  <select v-model.number="fd.tipo_equipamento" @change="fd.aceitar_sugestao=false">
+                    <option :value="null">Sem tipo do catálogo</option>
+                    <option v-for="t in equipmentGuide.types" :key="t.id" :value="t.id">{{ t.nome }}{{ t.criticidade_padrao ? ' · ' + t.criticidade_padrao : '' }}</option>
+                  </select>
+                  <button v-if="equipmentGuide.types.some(t=>t.id===fd.tipo_equipamento && t.criticidade_padrao)" type="button" class="btn btn-ghost btn-sm" :disabled="!equipmentGuide.current?.revisao" @click="acceptEquipmentSuggestion">Aceitar</button>
+                </div>
+              </div>
+              <div v-else class="field eq-guide-inline-status">
+                <label>Critérios da empresa</label>
+                <div class="eq-guide-pill">
+                  <span v-if="!fd.empresa">Selecione a empresa</span>
+                  <span v-else-if="equipmentGuide.busy">Carregando…</span>
+                  <span v-else-if="equipmentGuide.current?.revisao">✓ Revisão {{ equipmentGuide.current.revisao }}</span>
+                  <span v-else>Sem validação (salva como não avaliada)</span>
+                  <button v-if="fd.empresa" type="button" class="btn btn-ghost btn-sm" @click="openCriteria(fd.empresa)">Critérios</button>
+                </div>
+              </div>
+            </div>
+            <div v-if="fd.criticidade || modal.editId || formErrors.justificativa_criticidade" class="field" :class="{hasError:formErrors.justificativa_criticidade}" style="margin-top:8px;">
+              <label>Justificativa da criticidade {{ fd.criticidade ? '*' : '' }}</label>
+              <input v-model="fd.justificativa_criticidade" placeholder="Segurança, meio ambiente, produção, qualidade e recuperação." />
+              <span v-if="formErrors.justificativa_criticidade" class="field-error">{{ formErrors.justificativa_criticidade }}</span>
+            </div>
+          </div>
+
+          <!-- Sensores inline opcionais (apenas na criação; nem todo equipamento tem sensor) -->
+          <div v-if="!modal.editId && !isOperador" class="eq-inline-sensors">
+            <div class="eq-inline-sensors-head">
+              <div>
+                <strong>Sensores vinculados (opcional)</strong>
+                <small>Nem todo equipamento precisa de sensor. Adicione agora só se já for monitorar.</small>
+              </div>
+              <button v-if="!equipInlineSensors.enabled" type="button" class="btn btn-ghost btn-sm" @click="addInlineSensorRow">+ Vincular sensor agora</button>
+              <button v-else type="button" class="btn btn-ghost btn-sm" @click="addInlineSensorRow">+ Outro sensor</button>
+            </div>
+            <div v-if="equipInlineSensors.enabled && equipInlineSensors.items.length" class="eq-inline-sensors-list">
+              <div v-for="(s, idx) in equipInlineSensors.items" :key="'ins-' + idx" class="eq-inline-sensor-row">
+                <input v-model="s.nome" placeholder="Nome do sensor (ex: Temp. Mancal)" aria-label="Nome do sensor" />
+                <select v-model="s.tipo" @change="onInlineSensorTypeChange(s)" aria-label="Tipo do sensor">
+                  <option value="temperatura">Temperatura</option>
+                  <option value="vibracao">Vibração</option>
+                  <option value="pressao">Pressão</option>
+                  <option value="corrente">Corrente Elétrica</option>
+                  <option value="umidade">Umidade</option>
+                </select>
+                <input v-model="s.unidade_medida" placeholder="Unidade" aria-label="Unidade" />
+                <input type="number" step="0.1" v-model.number="s.limite_alerta" placeholder="Limite *" aria-label="Limite de alerta" />
+                <button type="button" class="btn btn-danger btn-sm" title="Remover sensor" @click="removeInlineSensorRow(idx)">✕</button>
+              </div>
+            </div>
           </div>
         </template>
 
@@ -2087,62 +2562,57 @@
           <div class="field"><label>Endereço</label><input v-model="fd.endereco" /></div>
         </template>
 
-        <!-- SENSOR -->
+        <!-- SENSOR (compacto, todo sensor pertence a um equipamento) -->
         <template v-if="modal.type==='sensor'">
-          <div class="field" :class="{hasError:formErrors.nome}">
-            <label>Nome *</label><input v-model="fd.nome" placeholder="Ex: Sensor Temp. Motor" />
-            <span v-if="formErrors.nome" class="field-error">{{ formErrors.nome }}</span>
+          <div class="field-row">
+            <div class="field" :class="{hasError:formErrors.equipamento}">
+              <label>Equipamento *</label>
+              <select v-model.number="fd.equipamento">
+                <option :value="null">— Selecione o equipamento —</option>
+                <option v-for="e in sensorEquipmentOptions" :key="e.id" :value="e.id">{{ e.nome }} (#{{ e.id }})</option>
+              </select>
+              <span v-if="formErrors.equipamento" class="field-error">{{ formErrors.equipamento }}</span>
+            </div>
+            <div class="field" :class="{hasError:formErrors.nome}">
+              <label>Nome do Sensor *</label><input v-model="fd.nome" placeholder="Ex: Temp. Mancal Lado A" />
+              <span v-if="formErrors.nome" class="field-error">{{ formErrors.nome }}</span>
+            </div>
           </div>
           <div class="field-row">
             <div class="field" :class="{hasError:formErrors.tipo}">
               <label>Tipo *</label>
-              <select v-model="fd.tipo">
+              <select v-model="fd.tipo" @change="onSensorTypeChange">
                 <option value="">— Selecione —</option>
                 <option value="temperatura">Temperatura</option>
-                <option value="pressao">Pressão</option>
                 <option value="vibracao">Vibração</option>
+                <option value="pressao">Pressão</option>
+                <option value="corrente">Corrente Elétrica</option>
                 <option value="umidade">Umidade</option>
-                <option value="corrente">Corrente</option>
-                <option value="tensao">Tensão</option>
-                <option value="fluxo">Fluxo</option>
               </select>
               <span v-if="formErrors.tipo" class="field-error">{{ formErrors.tipo }}</span>
             </div>
-            <div class="field"><label>Unidade de Medida</label><input v-model="fd.unidade_medida" placeholder="ex: °C, kPa, A" /></div>
-          </div>
-          <div class="field" :class="{hasError:formErrors.limite_alerta}">
-            <label>Limite de Alerta e O.S. *</label>
-            <input type="number" step="0.1" v-model.number="fd.limite_alerta" placeholder="Ex: 100" />
-            <span v-if="formErrors.limite_alerta" class="field-error">{{ formErrors.limite_alerta }}</span>
-          </div>
-          <div v-if="sensorModalThresholds" class="field" style="background: rgba(0, 212, 170, 0.05); border: 1px solid rgba(0, 212, 170, 0.2); padding: 12px; border-radius: 12px; margin-bottom: 12px;">
-            <div style="font-size:13px; font-weight:700; color:var(--t1); margin-bottom: 4px;">Regra de disparo automático</div>
-            <div style="font-size:13px; color:var(--t3); line-height:1.5;">
-              Ao atingir ou ultrapassar <strong>{{ sensorModalThresholds.limit }} {{ sensorModalThresholds.unit }}</strong>, o sistema gera alerta e abre uma O.S. corretiva automaticamente.
+            <div class="field" :class="{hasError:formErrors.unidade_medida}">
+              <label>Unidade de Medida *</label>
+              <input v-model="fd.unidade_medida" placeholder="ex: °C, mm/s, bar, A, %" />
+              <span v-if="formErrors.unidade_medida" class="field-error">{{ formErrors.unidade_medida }}</span>
             </div>
           </div>
-          <div class="field" :class="{hasError:formErrors.equipamento}">
-            <label>Equipamento *</label>
-            <select v-model.number="fd.equipamento">
-              <option :value="null">— Selecione —</option>
-              <option v-for="e in lists.equipamentos" :key="e.id" :value="e.id">{{ e.nome }} (#{{ e.id }})</option>
-            </select>
-            <span v-if="formErrors.equipamento" class="field-error">{{ formErrors.equipamento }}</span>
+          <div class="field-row">
+            <div class="field" :class="{hasError:formErrors.limite_alerta}">
+              <label>Limite de Alerta e O.S. *</label>
+              <input type="number" step="0.1" v-model.number="fd.limite_alerta" placeholder="Ex: 100" />
+              <span v-if="formErrors.limite_alerta" class="field-error">{{ formErrors.limite_alerta }}</span>
+            </div>
+            <div class="field">
+              <label>Status</label>
+              <select v-model="fd.ativo">
+                <option :value="true">Ativo (monitorando)</option>
+                <option :value="false">Inativo</option>
+              </select>
+            </div>
           </div>
-          <div class="field" :class="{hasError:formErrors.empresa}">
-            <label>Empresa</label>
-            <select v-model.number="fd.empresa">
-              <option :value="null">— Automático (da localização/equipamento) —</option>
-              <option v-for="emp in lists.empresas" :key="emp.id" :value="emp.id">{{ emp.nome }}</option>
-            </select>
-            <span v-if="formErrors.empresa" class="field-error">{{ formErrors.empresa }}</span>
-          </div>
-          <div class="field">
-            <label>Ativo</label>
-            <select v-model="fd.ativo">
-              <option :value="true">Sim</option>
-              <option :value="false">Não</option>
-            </select>
+          <div v-if="sensorModalThresholds" class="sensor-rule-hint">
+            ⚡ Ao atingir <strong>{{ sensorModalThresholds.limit }} {{ sensorModalThresholds.unit }}</strong>, gera alerta e abre O.S. corretiva automaticamente.
           </div>
         </template>
 
@@ -2262,7 +2732,8 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" @click="modal.open=false">Cancelar</button>
-        <button v-if="modal.type !== 'ordem' || modal.oldStatus !== 'concluida'" class="btn btn-primary" @click="saveItem" :disabled="modal.saving">
+        <button v-if="modal.type === 'sensor' && !modal.editId" class="btn btn-ghost" @click="saveItem({ addAnother: true })" :disabled="modal.saving">Salvar e adicionar outro</button>
+        <button v-if="modal.type !== 'ordem' || modal.oldStatus !== 'concluida'" class="btn btn-primary" @click="saveItem()" :disabled="modal.saving">
           {{ modal.saving ? 'Salvando...' : (modal.editId ? 'Atualizar' : 'Criar') }}
         </button>
       </div>
@@ -2483,7 +2954,8 @@
               Tendência {{ trendDataCache[equipModal.selectedSensor].direction === 'increasing' ? 'Crescente' : trendDataCache[equipModal.selectedSensor].direction === 'decreasing' ? 'Decrescente' : 'Estável' }}
             </div>
             
-            <button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" @click="openTrendConfig(equipModal.selectedSensor, equipModal.equipamento.id)" title="Configurar Análise">
+            <button v-if="isAdminOrGestor" class="btn btn-ghost btn-sm" @click="openModal('sensor', { equipamento: equipModal.equipamento.id })">+ Novo sensor</button>
+            <button v-if="isAdminOrGestor && equipModal.selectedSensor" class="btn btn-ghost btn-sm" @click="openTrendConfig(equipModal.selectedSensor, equipModal.equipamento.id)" title="Configurar Análise">
               Configurar análise
             </button>
             <button class="btn btn-primary btn-sm" 
@@ -2583,6 +3055,9 @@
           <div v-else class="empty" style="margin-top:16px;">
             <div class="empty-icon">⚠</div>
             Este equipamento não possui sensores ativos cadastrados.
+            <div v-if="isAdminOrGestor" style="margin-top:12px;">
+              <button class="btn btn-primary btn-sm" @click="openModal('sensor', { equipamento: equipModal.equipamento.id })">+ Cadastrar sensor neste equipamento</button>
+            </div>
           </div>
           </div>
           <section class="alert-equipment-history"><h3>Histórico de alertas do equipamento</h3><p>Consulte as detecções e suas leituras, separadas do atendimento de manutenção.</p><button class="btn btn-ghost" @click="showEquipmentAlerts(equipModal.equipamento.id)">Consultar ocorrências deste equipamento →</button></section>
@@ -2637,7 +3112,17 @@
   <!-- Consulta da ocorrência: nenhuma ação de manutenção modifica o alerta. -->
   <div v-if="alertHistory.detail && !isOperador" class="modal-backdrop" @click.self="closeAlertaDetails" @keydown.esc="closeAlertaDetails">
     <section id="alert-detection-dialog" class="modal alert-detection-modal" role="dialog" aria-modal="true" aria-labelledby="alert-detection-title" tabindex="-1">
-      <header class="modal-header"><div><h2 id="alert-detection-title">Detecção #{{ alertHistory.detail.id }}</h2><p>{{ alertEvidence.tipo_alerta || alertHistory.detail.tipo_alerta }}</p></div><button class="btn btn-ghost" aria-label="Fechar detalhes do alerta" @click="closeAlertaDetails">✕</button></header>
+      <header class="modal-header alert-detection-header">
+        <div>
+          <div class="order-detail-top-meta">
+            <span class="order-detail-eyebrow">DETECÇÃO #{{ alertHistory.detail.id }}</span>
+            <span class="badge" :class="statusBadge(alertHistory.detail.status)">{{ alertHistory.detail.status === 'ativo' ? '● Ativo' : alertHistory.detail.status === 'resolvido' ? '✓ Normalizado' : 'Ignorado' }}</span>
+            <span class="alert-origin-chip" :class="'is-' + (alertHistory.detail.origem || 'manual')">{{ alertHistory.detail.origem === 'limite' ? '⚡ Limite' : alertHistory.detail.origem === 'tendencia' ? '📈 Tendência' : '✋ Manual' }}</span>
+          </div>
+          <h2 id="alert-detection-title">{{ alertEvidence.tipo_alerta || alertHistory.detail.tipo_alerta }}</h2>
+        </div>
+        <button class="modal-close" aria-label="Fechar detalhes do alerta" @click="closeAlertaDetails">×</button>
+      </header>
       <div class="modal-body">
         <p v-if="alertHistory.detailBusy" role="status">Consultando registro…</p>
         <div v-if="alertHistory.detailError" class="telemetry-notice" role="alert">{{ alertHistory.detailError }} <button class="btn btn-ghost btn-sm" @click="openAlertaDetails(alertHistory.detail)">Tentar novamente</button></div>
@@ -2713,7 +3198,7 @@
   </div>
 
 </div><!-- /#app -->
-<script src="live-chart.js?v=20261127-v6"></script>
-<script src="app.js?v=20261127-v6"></script>
+<script src="live-chart.js?v=20261128-v7"></script>
+<script src="app.js?v=20261128-v7"></script>
 </body>
 </html>
