@@ -14,8 +14,8 @@ class PromptAnaliseOS(models.Model):
 class PromptConfig(models.Model):
     """
     Stores custom prompt configurations for the Gemini AI.
-    Each 'key' represents a specific prompt type (e.g., system_instruction, chat, os_analysis, etc.).
-    Only one active config per key is allowed at a time.
+    Each 'key' represents a specific prompt type (e.g., chat_context, os_analysis, etc.).
+    Can be scoped per company (empresa != null) or global default (empresa == null).
     """
     PROMPT_KEYS = [
         ('system_instruction_tecnico', 'Instrução de Sistema — Técnico'),
@@ -28,10 +28,17 @@ class PromptConfig(models.Model):
         ('trend_analysis', 'Explicação de Tendência'),
     ]
 
+    empresa = models.ForeignKey(
+        'accounts.Empresa',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='prompt_configs',
+        help_text='Empresa dona desta customização. Se nulo, é o padrão global.',
+    )
     key = models.CharField(
         max_length=50,
         choices=PROMPT_KEYS,
-        unique=True,
         help_text='Tipo de prompt a ser customizado.',
     )
     label = models.CharField(
@@ -55,6 +62,17 @@ class PromptConfig(models.Model):
         ordering = ['key']
         verbose_name = 'Configuração de Prompt'
         verbose_name_plural = 'Configurações de Prompt'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['empresa', 'key'],
+                name='prompt_config_empresa_key_unico',
+            ),
+            models.UniqueConstraint(
+                fields=['key'],
+                condition=models.Q(empresa__isnull=True),
+                name='prompt_config_global_key_unico',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.get_key_display()} ({self.key})'

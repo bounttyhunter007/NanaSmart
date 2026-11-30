@@ -108,7 +108,7 @@ def analyze_sensor_trend(sensor_id):
         'sensor_id': sensor.id, 'sensor_info': _sensor_info(sensor),
         'latest_reading': latest_reading,
         'direction': 'stable', 'slope': 0.0, 'slope_per_hour': 0.0,
-        'projected_breach_hours': None, 'projected_breach_minutes': None, 'risk_level': 'baixo',
+        'projected_breach_hours': None, 'projected_breach_minutes': None, 'risk_level': 'normal',
         'current_value': None, 'limite_operacional': sensor.limite_alerta,
         'readings_summary': [], 'readings_count': 0, 'config_used': config,
         'regression_line': None, 'projected_breach_at': None,
@@ -231,8 +231,8 @@ def analyze_sensor_trend(sensor_id):
             projected_at and readings[-1][0] + timedelta(hours=projection) > now)},
     ])
     risk = _calculate_risk_level(ys[-1], limit, direction, projection, config['sensibilidade'])
-    if anomalous and risk == 'baixo':
-        risk = 'medio'
+    if anomalous and risk == 'normal':
+        risk = 'alto'
     result.update(
         direction=direction, slope=round(slope, 6), slope_per_hour=round(slope, 4),
         projected_breach_hours=round(projection, 2) if projection is not None else None,
@@ -265,9 +265,6 @@ def _sensor_info(sensor):
         'id': sensor.id, 'nome': sensor.nome, 'tipo': sensor.tipo,
         'tipo_display': sensor.get_tipo_display(), 'unidade_medida': sensor.unidade_medida,
         'limite_alerta': sensor.limite_alerta, 'equipamento_id': sensor.equipamento_id,
-        'limite_alerta_baixo_pct': sensor.limite_alerta_baixo_pct,
-        'limite_alerta_medio_pct': sensor.limite_alerta_medio_pct,
-        'limite_alerta_critico_pct': sensor.limite_alerta_critico_pct,
         'equipamento_nome': sensor.equipamento.nome,
         'setor': getattr(getattr(sensor.equipamento, 'localizacao', None), 'setor', None),
     }
@@ -279,16 +276,9 @@ def _calculate_risk_level(valor_atual, limite, direction, breach_hours, sensibil
     if direction == 'increasing' and breach_hours is not None:
         if breach_hours <= 2:
             return 'critico'
-        if breach_hours <= 8:
-            return 'alto'
         if breach_hours <= 24:
-            return 'medio'
-    if limite > 0:
-        if valor_atual >= limite * 0.85:
             return 'alto'
-        if valor_atual >= limite * 0.70:
-            return 'medio'
-    return 'baixo'
+    return 'normal'
 
 
 def get_all_sensor_trends(user, only_atypical=False, empresa_id=None):
@@ -308,9 +298,9 @@ def get_all_sensor_trends(user, only_atypical=False, empresa_id=None):
         if trend is None:
             continue
         if only_atypical and (not trend['analysis_enabled'] or trend['insufficient_data'] or
-                              (trend['direction'] == 'stable' and trend['risk_level'] == 'baixo')):
+                              (trend['direction'] == 'stable' and trend['risk_level'] == 'normal')):
             continue
         results.append(trend)
-    risk_order = {'critico': 0, 'alto': 1, 'medio': 2, 'baixo': 3}
+    risk_order = {'critico': 0, 'alto': 1, 'normal': 2}
     results.sort(key=lambda trend: risk_order[trend['risk_level']])
     return results

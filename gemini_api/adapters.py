@@ -20,6 +20,8 @@ class AssistenteAdapter(ABC):
         history=None,
         model_candidates=None,
         temperature=0.4,
+        response_mime_type=None,
+        response_schema=None,
     ) -> tuple[str, str]:
         raise NotImplementedError
 
@@ -47,6 +49,8 @@ class GeminiAdapter(AssistenteAdapter):
         history=None,
         model_candidates=None,
         temperature=0.4,
+        response_mime_type=None,
+        response_schema=None,
     ) -> tuple[str, str]:
         client = self.get_client()
         if not client:
@@ -77,13 +81,22 @@ class GeminiAdapter(AssistenteAdapter):
             )
         )
 
+        config_kwargs = {
+            "system_instruction": system_instruction,
+            "temperature": temperature,
+        }
+        if response_mime_type:
+            config_kwargs["response_mime_type"] = response_mime_type
+        if response_schema is not None:
+            if isinstance(response_schema, dict) and "response_json_schema" in types.GenerateContentConfig.model_fields:
+                config_kwargs["response_json_schema"] = response_schema
+            else:
+                config_kwargs["response_schema"] = response_schema
+
         last_error = None
         for model_name in model_candidates:
             try:
-                config = types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=temperature,
-                )
+                config = types.GenerateContentConfig(**config_kwargs)
                 response = client.models.generate_content(
                     model=model_name,
                     contents=contents,

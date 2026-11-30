@@ -31,7 +31,7 @@ DEFAULTS['chat_context'] = (
     "CONTEXTUALIZAÇÃO RÁPIDA:\n"
     "- Empresa: {company_name}\n"
     "- Total de equipamentos: {total_equipment}\n"
-    "- Equipamentos ativos: {active_equipment} | em manutenção: {maintenance_equipment} | inativos: {inactive_equipment}\n"
+    "- Equipamentos ativos: {active_equipment} | inativos: {inactive_equipment}\n"
     "- Ordens em aberto: {open_orders_count}\n"
     "- Ordens sem atribuição: {unassigned_orders_count}"
 )
@@ -65,40 +65,216 @@ DEFAULTS['trend_analysis'] = (
 )
 
 
+PROMPT_METADATA = {
+    'chat_context': {
+        'categoria': 'operacao',
+        'descricao': 'Cabeçalho de contexto rápido injetado nas conversas gerais do chat NanaSmart AI.',
+        'onde_e_usado': 'Chat flutuante (modo geral de gestores e administradores).',
+        'variaveis': [
+            {'token': '{company_name}', 'descricao': 'Nome da empresa'},
+            {'token': '{total_equipment}', 'descricao': 'Total de equipamentos'},
+            {'token': '{active_equipment}', 'descricao': 'Equipamentos ativos'},
+            {'token': '{inactive_equipment}', 'descricao': 'Equipamentos inativos'},
+            {'token': '{open_orders_count}', 'descricao': 'Ordens abertas'},
+            {'token': '{unassigned_orders_count}', 'descricao': 'Ordens sem responsável'},
+        ],
+        'exemplos': [
+            {
+                'titulo': 'Resumo focado em backlog',
+                'texto': (
+                    'CONTEXTUALIZAÇÃO RÁPIDA:\n'
+                    '- Empresa: {company_name}\n'
+                    '- Ativos: {active_equipment} ativos / {inactive_equipment} inativos\n'
+                    '- Fila aberta: {open_orders_count} O.S. ({unassigned_orders_count} sem responsável)\n'
+                    'Priorize destacar gargalos de alocação.'
+                ),
+            },
+            {
+                'titulo': 'Visão executiva enxuta',
+                'texto': (
+                    'RESUMO DA PLANTA ({company_name}):\n'
+                    'Total={total_equipment} | Ativos={active_equipment} | Inativos={inactive_equipment} | '
+                    'O.S. abertas={open_orders_count} | Sem técnico={unassigned_orders_count}.'
+                ),
+            },
+        ],
+    },
+    'os_analysis': {
+        'categoria': 'operacao',
+        'descricao': 'Orientação geral usada quando técnicos ou gestores consultam a fila de O.S. no chat.',
+        'onde_e_usado': 'Chat flutuante no modo de análise de ordens (técnicos) e endpoint /ordens/analise/.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Foco em segurança e LOTO',
+                'texto': (
+                    'INSTRUÇÃO:\n'
+                    'Priorize ordens com risco de segurança e equipamentos classe A.\n'
+                    'Indique bloqueio LOTO, EPIs necessários e ordem lógica de verificação em campo.'
+                ),
+            },
+            {
+                'titulo': 'Triagem rápida por criticidade',
+                'texto': (
+                    'INSTRUÇÃO:\n'
+                    'Liste as 3 ordens mais críticas primeiro, informando causa provável, '
+                    'ferramentas recomendadas e tempo estimado de atendimento.'
+                ),
+            },
+        ],
+    },
+    'unassigned_orders': {
+        'categoria': 'operacao',
+        'descricao': 'Critérios para sugerir alocação e priorização de ordens sem técnico responsável.',
+        'onde_e_usado': 'Endpoint /api/gemini/ordens/sem-atribuicao/ para triagem da fila.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Priorizar Preditivas e Risco',
+                'texto': (
+                    'INSTRUÇÃO:\n'
+                    'Dê prioridade máxima a O.S. com risco de segurança e inspeções preditivas '
+                    'com janela de limite próxima. Sugira o perfil técnico ideal para cada item.'
+                ),
+            },
+        ],
+    },
+    'trend_analysis': {
+        'categoria': 'preditiva_financeiro',
+        'descricao': 'Estrutura a explicação gerada pela IA ao analisar a tendência preditiva de um sensor.',
+        'onde_e_usado': 'Botão "Analisar com IA" nos detalhes do equipamento e página de Tendências.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Diagnóstico preditivo objetivo',
+                'texto': (
+                    'INSTRUÇÃO:\n'
+                    'Com base na tendência do sensor, informe:\n'
+                    '1. **Diagnóstico**: O que a inclinação e o prazo até o limite indicam.\n'
+                    '2. **Causas Prováveis**: Hipóteses mecânicas/elétricas compatíveis.\n'
+                    '3. **Ação Imediata**: Inspeção não invasiva recomendada antes da quebra.'
+                ),
+            },
+        ],
+    },
+    'finance': {
+        'categoria': 'preditiva_financeiro',
+        'descricao': 'Direciona as recomendações de redução de custos e indicadores financeiros da manutenção.',
+        'onde_e_usado': 'Chat flutuante do Gestor e endpoint /api/gemini/gestao/financeira/.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Foco em Preditiva vs Corretiva',
+                'texto': (
+                    'INSTRUÇÃO:\n'
+                    'Compare custos de peças vs mão de obra, identifique os equipamentos ofensores '
+                    'e proponha ações para reduzir corretivas emergenciais por meio da preditiva.'
+                ),
+            },
+        ],
+    },
+    'system_instruction_tecnico': {
+        'categoria': 'perfis',
+        'descricao': 'Define o tom, foco prático e restrições das respostas da IA para Técnicos.',
+        'onde_e_usado': 'Instrução de sistema aplicada a todas as interações de usuários Técnicos.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Linguagem direta de campo',
+                'texto': (
+                    'foco prático de campo, passo a passo de inspeção, segurança (LOTO/NR-10) '
+                    'e resolução de falhas em linguagem objetiva, sem exibir custos financeiros.'
+                ),
+            },
+        ],
+    },
+    'system_instruction_gestor': {
+        'categoria': 'perfis',
+        'descricao': 'Define o foco gerencial e analítico das respostas da IA para Gestores.',
+        'onde_e_usado': 'Instrução de sistema aplicada a todas as interações de usuários Gestores.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Visão de confiabilidade e custos',
+                'texto': (
+                    'foco em confiabilidade (MTBF/MTTR), priorização ABC, alocação da equipe, '
+                    'prevenção de paradas não planejadas e controle de custos de manutenção.'
+                ),
+            },
+        ],
+    },
+    'system_instruction_admin': {
+        'categoria': 'perfis',
+        'descricao': 'Define o foco estratégico multiempresa das respostas da IA para Administradores.',
+        'onde_e_usado': 'Instrução de sistema aplicada às interações de Administradores.',
+        'variaveis': [],
+        'exemplos': [
+            {
+                'titulo': 'Governança entre plantas',
+                'texto': (
+                    'visão executiva comparativa entre empresas, governança de manutenção, '
+                    'risco operacional e retorno financeiro em toda a plataforma.'
+                ),
+            },
+        ],
+    },
+}
+
+
+class _SafeFormatDict(dict):
+    def __missing__(self, key):
+        return '{' + key + '}'
+
+
 def get_all_defaults():
     """Return a copy of the default prompt texts dictionary."""
     return dict(DEFAULTS)
 
 
-def _get_custom_prompt(key):
-    """Fetch custom prompt from DB. Returns None if not customized."""
+def get_prompt_metadata(key):
+    return PROMPT_METADATA.get(key, {
+        'categoria': 'operacao',
+        'descricao': '',
+        'onde_e_usado': '',
+        'variaveis': [],
+        'exemplos': [],
+    })
+
+
+def _get_custom_prompt(key, empresa_id=None):
+    """Fetch custom prompt from DB (company override -> global override). Returns None if not customized."""
     try:
         from .models import PromptConfig
-        config = PromptConfig.objects.filter(key=key).first()
-        if config and config.is_customized:
-            return config.custom_text.strip()
+        if empresa_id:
+            company_cfg = PromptConfig.objects.filter(empresa_id=empresa_id, key=key).first()
+            if company_cfg and company_cfg.is_customized:
+                return company_cfg.custom_text.strip()
+        global_cfg = PromptConfig.objects.filter(empresa__isnull=True, key=key).first()
+        if global_cfg and global_cfg.is_customized:
+            return global_cfg.custom_text.strip()
     except Exception:
         pass
     return None
 
 
-def _get_effective_text(key):
+def _get_effective_text(key, empresa_id=None):
     """Return custom text if set, otherwise the default."""
-    custom = _get_custom_prompt(key)
+    custom = _get_custom_prompt(key, empresa_id=empresa_id)
     return custom if custom else DEFAULTS.get(key, '')
 
 
 def build_system_instruction(user, purpose):
+    empresa_id = getattr(user, 'empresa_id', None)
     company_name = user.empresa.nome if getattr(user, 'empresa', None) else 'Todas as empresas'
     if user.tipo_usuario == 'tecnico':
         role = 'técnico'
-        focus = _get_effective_text('system_instruction_tecnico')
+        focus = _get_effective_text('system_instruction_tecnico', empresa_id=empresa_id)
     elif user.tipo_usuario == 'gestor':
         role = 'gestor'
-        focus = _get_effective_text('system_instruction_gestor')
+        focus = _get_effective_text('system_instruction_gestor', empresa_id=empresa_id)
     else:
         role = 'administrador'
-        focus = _get_effective_text('system_instruction_admin')
+        focus = _get_effective_text('system_instruction_admin', empresa_id=empresa_id)
 
     return (
         f"Você é a NanaSmart AI, o assistente de manutenção industrial e gestão de ativos "
@@ -117,27 +293,23 @@ def build_system_instruction(user, purpose):
 
 
 def build_chat_prompt(user, context, message):
-    # Build contextualisation header (may be customized)
-    custom_context = _get_custom_prompt('chat_context')
+    empresa_id = getattr(user, 'empresa_id', None)
+    custom_context = _get_custom_prompt('chat_context', empresa_id=empresa_id)
+    values = _SafeFormatDict(
+        company_name=context['company_name'],
+        total_equipment=context['total_equipment'],
+        active_equipment=context['active_equipment'],
+        inactive_equipment=context['inactive_equipment'],
+        open_orders_count=context['open_orders'].count(),
+        unassigned_orders_count=context['unassigned_orders'].count(),
+    )
     if custom_context:
-        context_str = custom_context.format(
-            company_name=context['company_name'],
-            total_equipment=context['total_equipment'],
-            active_equipment=context['active_equipment'],
-            maintenance_equipment=context['maintenance_equipment'],
-            inactive_equipment=context['inactive_equipment'],
-            open_orders_count=context['open_orders'].count(),
-            unassigned_orders_count=context['unassigned_orders'].count(),
-        )
+        try:
+            context_str = custom_context.format_map(values)
+        except (ValueError, IndexError):
+            context_str = custom_context
     else:
-        context_str = (
-            "CONTEXTUALIZAÇÃO RÁPIDA:\n"
-            f"- Empresa: {context['company_name']}\n"
-            f"- Total de equipamentos: {context['total_equipment']}\n"
-            f"- Equipamentos ativos: {context['active_equipment']} | em manutenção: {context['maintenance_equipment']} | inativos: {context['inactive_equipment']}\n"
-            f"- Ordens em aberto: {context['open_orders'].count()}\n"
-            f"- Ordens sem atribuição: {context['unassigned_orders'].count()}"
-        )
+        context_str = DEFAULTS['chat_context'].format_map(values)
 
     builder = PromptBuilderConcreto()
     prompt = PromptDirector.montar_chat(builder, context, context_str, message)
@@ -152,7 +324,7 @@ def build_os_analysis_prompt(user, context, message):
         f"- Ordens atribuídas a este técnico: {context['assigned_orders'].count() if user.tipo_usuario == 'tecnico' else 'não aplicável'}"
     )
 
-    instruction = _get_effective_text('os_analysis')
+    instruction = _get_effective_text('os_analysis', empresa_id=getattr(user, 'empresa_id', None))
     builder = PromptBuilderConcreto()
     prompt = PromptDirector.montar_analise_os(builder, context, context_str, instruction, message)
     return prompt.obter_texto()
@@ -164,7 +336,7 @@ def build_unassigned_orders_prompt(user, context, message):
         f"- Total de ordens sem atribuição: {context['unassigned_orders'].count()}"
     )
 
-    instruction = _get_effective_text('unassigned_orders')
+    instruction = _get_effective_text('unassigned_orders', empresa_id=getattr(user, 'empresa_id', None))
     builder = PromptBuilderConcreto()
     prompt = PromptDirector.montar_ordens_nao_atribuidas(builder, context, context_str, instruction, message)
     return prompt.obter_texto()
@@ -179,7 +351,7 @@ def build_finance_prompt(user, context, message):
         f"- Ordens concluídas com histórico financeiro: {financial['completed_orders']}"
     )
 
-    instruction = _get_effective_text('finance')
+    instruction = _get_effective_text('finance', empresa_id=getattr(user, 'empresa_id', None))
     builder = PromptBuilderConcreto()
     prompt = PromptDirector.montar_financeiro(builder, context, context_str, instruction, message)
     return prompt.obter_texto()
@@ -202,8 +374,7 @@ def build_trend_analysis_prompt(user, context, message, trend_data=None):
     risk_labels = {
         'critico': '🔴 CRÍTICO',
         'alto': '🟠 ALTO',
-        'medio': '🟡 MÉDIO',
-        'baixo': '🟢 BAIXO',
+        'normal': '🟢 NORMAL',
     }
 
     blocks = [
@@ -238,7 +409,7 @@ def build_trend_analysis_prompt(user, context, message, trend_data=None):
         readings_str = ", ".join([f"{r['valor']}" for r in recent])
         blocks.append(f"- Últimos valores: [{readings_str}]")
 
-    instruction = _get_effective_text('trend_analysis')
+    instruction = _get_effective_text('trend_analysis', empresa_id=getattr(user, 'empresa_id', None))
     blocks += [f"\n{instruction}"]
 
     if message and message.strip():

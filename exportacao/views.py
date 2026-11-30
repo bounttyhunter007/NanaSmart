@@ -6,7 +6,7 @@ aplicando o mesmo isolamento multi-tenant das views originais.
 """
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from accounts.permissions import IsOperationalUser
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -87,7 +87,7 @@ class ExportarOrdensServicoView(APIView):
         ?equipamento=1
         ?responsavel=2
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):
@@ -130,7 +130,7 @@ class ExportarEquipamentosView(APIView):
         ?tipo=motor_eletrico
         ?empresa=1
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):
@@ -182,7 +182,7 @@ class ExportarEquipamentosView(APIView):
 
 class ExportarAlertasView(APIView):
     """Exporta o mesmo histórico e os mesmos filtros de /api/alertas/."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):
@@ -196,8 +196,8 @@ class ExportarAlertasView(APIView):
         if not selection.is_valid():
             return Response(selection.errors, status=400)
         qs = ordenar_historico(selection.qs)
-        colunas = ['ID', 'Equipamento', 'Sensor', 'Origem', 'Tipo Alerta', 'Nível inicial',
-                   'Nível máximo', 'Motivo da detecção', 'Data Alerta', 'Normalização detectada', 'O.S.', 'Legado']
+        colunas = ['ID', 'Equipamento', 'Sensor', 'Origem', 'Tipo Alerta',
+                   'Motivo da detecção', 'Data Alerta', 'Normalização detectada', 'O.S.', 'Legado']
         linhas = []
         for alerta in qs:
             evidence = alerta.dados_deteccao or {}
@@ -206,7 +206,6 @@ class ExportarAlertasView(APIView):
                 alerta.pk, evidence.get('equipamento_nome', alerta.equipamento.nome),
                 evidence.get('sensor_nome', alerta.sensor.nome if alerta.sensor_id else '—'),
                 alerta.get_origem_display(), evidence.get('tipo_alerta', alerta.tipo_alerta),
-                evidence.get('nivel', 'Não disponível'), alerta.get_nivel_display(),
                 evidence.get('descricao', alerta.descricao), _formatar_datetime(alerta.data_alerta),
                 _formatar_datetime(alerta.data_normalizacao),
                 AlertaSerializer().get_ordem_servico_id(alerta) or '—', 'Sim' if legado else 'Não',
@@ -225,7 +224,7 @@ class ExportarTelemetriaView(APIView):
         ?sensor__equipamento=2
         ?limite=1000  (máximo de registros, padrão: 5000)
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):
@@ -291,7 +290,7 @@ class ExportarHistoricoView(APIView):
         ?data_execucao_depois=2025-01-01
         ?data_execucao_antes=2025-12-31
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):
@@ -355,7 +354,7 @@ class ExportarDashboardView(APIView):
         ?empresa_id=1  (apenas admin)
         ?dias=30
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
 
     @extend_schema(responses={200: OpenApiTypes.BINARY, 400: OpenApiTypes.OBJECT})
     def get(self, request, formato):

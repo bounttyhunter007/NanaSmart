@@ -7,8 +7,8 @@ function sortByNivel(items, campo = 'nivel') {
   return items.sort((a, b) => (NIVEL_PRIORIDADE[a[campo]] ?? 3) - (NIVEL_PRIORIDADE[b[campo]] ?? 3));
 }
 
-// Helper: ordena por tipo de usuário (admin → gestor → tecnico)
-const TIPO_USUARIO_PRIORIDADE = { admin: 0, gestor: 1, tecnico: 2 };
+// Helper: ordena por tipo de usuário (admin → gestor → tecnico → operador)
+const TIPO_USUARIO_PRIORIDADE = { admin: 0, gestor: 1, tecnico: 2, operador: 3 };
 function sortByTipoUsuario(items, campo = 'tipo_usuario') {
   return items.sort((a, b) => (TIPO_USUARIO_PRIORIDADE[a[campo]] ?? 3) - (TIPO_USUARIO_PRIORIDADE[b[campo]] ?? 3));
 }
@@ -81,7 +81,7 @@ createApp({
     }
     function startTrendPolling() {
       stopTrendPolling();
-      if (!token.value) return;
+      if (!token.value || isOperador.value) return;
       trendPollTimer = setInterval(refreshTrendMonitoring, 30000);
     }
     const trendAlerts = ref([]); // Painel de tendências de risco
@@ -107,9 +107,9 @@ createApp({
       localizacoes: { next: null, prev: null },
     });
     const filters = reactive({
-      equipamentos: { search: '', status: '', empresa: '', setor: '' },
+      equipamentos: { search: '', status: '', empresa: '', setor: '', criticidade: '' },
       alertas: { search: '', nivel: '', origem: '', equipamento: '', sensor: '', from: '', to: '', status: '', setor: '' },
-      ordens: { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true, responsavel_escopo: '', equipamento: '', setor: '' },
+      ordens: { search: '', status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true, responsavel_escopo: '', responsavel: '', equipamento: '', setor: '', risco_seguranca: '' },
       historico: { search: '', data_de: '', data_ate: '', custo_min: '', custo_max: '' },
       empresas: { search: '' },
       usuarios: { search: '' },
@@ -135,10 +135,19 @@ createApp({
       const search = locationText(filters.localizacoes.search).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       return locationGroups.value
         .map(group => ({ ...group, items: group.items.filter(row =>
-          locationText(`${row.name} ${row.equipamento} ${group.sector} ${group.company}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(search)) }))
+          locationText(`${row.name} ${row.equipamento} ${row.numero_serie || ''} ${group.sector} ${group.company}`).normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(search)) }))
         .filter(group => group.items.length);
     });
     const locationEquipmentCount = computed(() => filteredLocationGroups.value.reduce((total, group) => total + group.items.length, 0));
+    const locationInactiveCount = computed(() => filteredLocationGroups.value.reduce((total, group) =>
+      total + group.items.filter(row => row.status === 'inativo').length, 0));
+    function locationGroupStats(group) {
+      const items = group?.items || [];
+      return {
+        ativos: items.filter(row => row.status === 'ativo').length,
+        inativos: items.filter(row => row.status === 'inativo').length,
+      };
+    }
     const locationSectorPageCount = computed(() => Math.max(1, Math.ceil(filteredLocationGroups.value.length / 5)));
     const locationSectorPage = computed(() => Math.max(1, Math.min(locationState.sectorPage, locationSectorPageCount.value)));
     const locationSectorRows = computed(() => filteredLocationGroups.value.slice((locationSectorPage.value - 1) * 5, locationSectorPage.value * 5));
@@ -188,12 +197,8 @@ createApp({
     const alertReadings = computed(() => alertEvidence.value.leituras || []);
     const alertThresholds = computed(() => {
       const limit = Number(alertEvidence.value.limite_operacional);
-      if (alertEvidence.value.limite_operacional == null || !Number.isFinite(limit)) return [];
-      const percentages = alertEvidence.value.analise?.limites_pct;
-      return percentages ? ['baixo', 'medio', 'critico'].map(level => ({
-        label: { baixo: 'Baixo', medio: 'Médio', critico: 'Crítico' }[level],
-        value: limit * percentages[level] / 100, percent: percentages[level], color: nivelColor(level),
-      })) : [{ label: 'Limite superior', value: limit, color: nivelColor('critico') }];
+      if (alertEvidence.value.limite_operacional == null || !Number.isFinite(limit) || limit <= 0) return [];
+      return [{ label: 'Limite operacional', value: limit, color: nivelColor('critico') }];
     });
     const alertChart = computed(() => {
       const readings = alertReadings.value;
@@ -260,18 +265,37 @@ createApp({
     // ─ Computed básicos ──────────────────────────────
     const isAdmin = computed(() => me.value?.tipo_usuario === 'admin');
     const isAdminOrGestor = computed(() => ['admin', 'gestor'].includes(me.value?.tipo_usuario));
+    const isOperador = computed(() => me.value?.tipo_usuario === 'operador');
     const isTecnico = computed(() => me.value?.tipo_usuario === 'tecnico');
-    const osSemTecnicoCount = computed(() => lists.ordens.filter(o => !o.responsavel && o.status !== 'concluida' && o.status !== 'cancelada').length);
+    const osSemTecnicoCount = computed(() => lists.ordens.filter(o => !o.responsavel && o.status !== 'concluida').length);
     
     const ordensFilaPrioridade = computed(() => lists.ordens);
 
-    const userInitial = computed(() => (me.value?.username || 'U')[0].toUpperCase());
+    const userInitial = computed(() => {
+      const full = [me.value?.first_name, me.value?.last_name].filter(Boolean).join(' ').trim();
+      return (full || me.value?.username || 'U')[0].toUpperCase();
+    });
+    const userDisplayName = computed(() => {
+      const full = [me.value?.first_name, me.value?.last_name].filter(Boolean).join(' ').trim();
+      return full || me.value?.username || '—';
+    });
+    const userRoleLabel = computed(() => ({
+      admin: 'Administrador',
+      gestor: 'Gestor',
+      tecnico: 'Técnico',
+      operador: 'Operador',
+    }[me.value?.tipo_usuario] || 'Colaborador'));
+    const userRoleDetail = computed(() => {
+      const cargo = (me.value?.cargo || '').trim();
+      if (!cargo) return '';
+      return cargo.toLocaleLowerCase('pt-BR') === userRoleLabel.value.toLocaleLowerCase('pt-BR') ? '' : cargo;
+    });
     const viewTitle = computed(() => ({
       dashboard: 'Dashboard', equipamentos: 'Equipamentos', alertas: 'Histórico de alertas',
-      ordens: 'Ordens de Serviço', telemetria: 'Telemetria', tendencias: 'Tendências',
+      ordens: 'Ordens de Serviço', equipe: 'Equipe', telemetria: 'Telemetria', tendencias: 'Tendências',
       historico: 'Histórico de Manutenção', empresas: 'Empresas',
       usuarios: 'Usuários', localizacoes: 'Localizações',
-      perfil: 'Meu Perfil', prompts: 'Configurações de Prompts da IA'
+      perfil: 'Meu Perfil', prompts: 'Central de Prompts da IA'
     }[view.value] || ''));
 
     // ═══════════════════════════════════════════════
@@ -283,7 +307,6 @@ createApp({
         const counts = dashboardSummary.value.resumo_status;
         return [
           { label: 'Ativo', value: counts.ativo || 0, color: '#00d4aa' },
-          { label: 'Manutenção', value: counts.manutencao || 0, color: '#ffaa00' },
           { label: 'Inativo', value: counts.inativo || 0, color: '#ff3b3b' },
         ].filter(s => s.value > 0);
       }
@@ -293,46 +316,36 @@ createApp({
         const tot = kpis.value.total_equipamentos ?? 0;
         return [
           { label: 'Ativo', value: op, color: '#00d4aa' },
-          { label: 'Inativo/Man', value: tot - op, color: '#ff3b3b' },
+          { label: 'Inativo', value: Math.max(0, tot - op), color: '#ff3b3b' },
         ].filter(s => s.value > 0);
       }
-      const counts = { ativo: 0, manutencao: 0, inativo: 0 };
+      const counts = { ativo: 0, inativo: 0 };
       eq.forEach(e => { if (counts[e.status] !== undefined) counts[e.status]++; });
       return [
         { label: 'Ativo', value: counts.ativo, color: '#00d4aa' },
-        { label: 'Manutenção', value: counts.manutencao, color: '#ffaa00' },
         { label: 'Inativo', value: counts.inativo, color: '#ff3b3b' },
       ].filter(s => s.value > 0);
     });
 
     const chartAlertNivel = computed(() => {
-      const counts = dashboardSummary.value?.alertas_24h
-        ? { ...dashboardSummary.value.alertas_24h }
-        : { critico: 0, medio: 0, baixo: 0 };
-      if (!dashboardSummary.value) {
-        dashAlerts.value.forEach(a => { if (counts[a.nivel] !== undefined) counts[a.nivel]++; });
-      }
-      const max = Math.max(counts.critico, counts.medio, counts.baixo, 1);
+      const total = dashboardSummary.value?.alertas_24h?.total ?? dashAlerts.value.length;
       return [
-        { label: 'Crítico', value: counts.critico, pct: (counts.critico / max) * 100, color: '#ff3b3b' },
-        { label: 'Médio', value: counts.medio, pct: (counts.medio / max) * 100, color: '#ffaa00' },
-        { label: 'Baixo', value: counts.baixo, pct: (counts.baixo / max) * 100, color: '#00d4aa' },
+        { label: 'Alertas', value: total, pct: total ? 100 : 0, color: '#ff3b3b' },
       ];
     });
 
     const chartOrdens = computed(() => {
       const counts = dashboardSummary.value?.resumo_ordens
         ? { ...dashboardSummary.value.resumo_ordens }
-        : { pendente: 0, andamento: 0, concluida: 0, cancelada: 0 };
+        : { aberta: 0, pendente: 0, concluida: 0 };
       if (!dashboardSummary.value) {
         lists.ordens.forEach(o => { if (counts[o.status] !== undefined) counts[o.status]++; });
       }
-      const max = Math.max(...Object.values(counts), 1);
+      const max = Math.max(counts.aberta || 0, counts.pendente || 0, counts.concluida || 0, 1);
       return [
-        { label: 'Pendente', value: counts.pendente, pct: (counts.pendente / max) * 100, color: '#4db8ff' },
-        { label: 'Andamento', value: counts.andamento, pct: (counts.andamento / max) * 100, color: '#ffaa00' },
-        { label: 'Concluída', value: counts.concluida, pct: (counts.concluida / max) * 100, color: '#00d4aa' },
-        { label: 'Cancelada', value: counts.cancelada, pct: (counts.cancelada / max) * 100, color: '#374455' },
+        { label: 'Aberta', value: counts.aberta || 0, pct: ((counts.aberta || 0) / max) * 100, color: '#ffaa00' },
+        { label: 'Pendente', value: counts.pendente || 0, pct: ((counts.pendente || 0) / max) * 100, color: '#4db8ff' },
+        { label: 'Concluída', value: counts.concluida || 0, pct: ((counts.concluida || 0) / max) * 100, color: '#00d4aa' },
       ];
     });
 
@@ -361,13 +374,13 @@ createApp({
         { label: 'Sem responsável', value: d?.ordens_sem_tecnico },
       ];
       if (isTecnico.value) return [
-        { label: 'Minhas pendentes', value: d?.minhas_pendentes, action: 'pendente' },
-        { label: 'Meus atendimentos', value: d?.minhas_em_andamento, action: 'andamento' },
-        { label: 'Disponíveis para assumir', value: d?.ordens_sem_tecnico, action: 'livres' },
+        { label: 'Minhas pendentes', value: d?.minhas_pendentes ?? d?.minhas_ordens, action: 'pendente' },
+        { label: 'Abertas (sem atribuição)', value: d?.ordens_sem_tecnico, action: 'aberta' },
+        { label: 'Em aberto (total)', value: d?.os_abertas, action: 'em_aberto' },
       ];
       return [
         { label: 'Alertas críticos ativos', value: d?.alertas_ativos?.critico, critical: true, action: 'alertas' },
-        { label: 'Equipamentos em manutenção', value: d?.resumo_status?.manutencao, action: 'equipamentos' },
+        { label: 'Equipamentos inativos', value: d?.resumo_status?.inativo, action: 'equipamentos' },
         { label: 'Ordens abertas', value: d?.os_abertas, action: 'abertas' },
         { label: 'Sem responsável', value: d?.ordens_sem_tecnico, action: 'livres' },
       ];
@@ -385,8 +398,14 @@ createApp({
     }
     function togglePerformance(event) { performanceOpen.value = event.target.open; if (performanceOpen.value) fetchDashboard({ silent: true }); }
     function openDashboardOrders(scope = '') {
-      Object.assign(filters.ordens, { search: '', status: ['pendente', 'andamento'].includes(scope) ? scope : 'abertas', prioridade: '', tipo_os: '', abertas: true,
-        responsavel_escopo: scope === 'livres' ? 'livres' : isTecnico.value ? 'minhas' : '', equipamento: dashEquipamento.value, setor: dashSetor.value });
+      Object.assign(filters.ordens, {
+        search: '',
+        status: ['aberta', 'pendente'].includes(scope) ? scope : 'em_aberto',
+        prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
+        responsavel_escopo: scope === 'livres' ? 'livres' : (isTecnico.value && scope !== 'aberta' && scope !== 'em_aberto' ? 'minhas' : ''),
+        responsavel: '',
+        equipamento: dashEquipamento.value, setor: dashSetor.value, risco_seguranca: '',
+      });
       return navigate('ordens');
     }
     async function openDashboardOrder(order) {
@@ -398,7 +417,7 @@ createApp({
         return navigate('alertas');
       }
       if (action === 'equipamentos') {
-        Object.assign(filters.equipamentos, { search: '', status: 'manutencao', empresa: '', setor: dashSetor.value });
+        Object.assign(filters.equipamentos, { search: '', status: 'inativo', empresa: '', setor: dashSetor.value });
         return navigate('equipamentos');
       }
       if (action) return openDashboardOrders(action);
@@ -672,7 +691,7 @@ createApp({
         await fetchMe();
         await fetchEmpresasAll();
         resetTrendMonitoring();
-        navigate('dashboard');
+        navigate(isOperador.value ? 'equipamentos' : 'dashboard');
         startTrendPolling();
       } catch (e) { loginError.value = e.message; }
       finally { loginLoading.value = false; }
@@ -684,6 +703,7 @@ createApp({
 
     function logout() {
       resetLocations();
+      resetTeamState();
       clearOsPrompt();
       closeABC(); closeEquipModal();
       ++dashboardRequest; dashboardKpisLoading.value = false; dashboardSummary.value = null; dashboardUpdatedAt.value = null; liveOpen.value = false; telemetryLiveOpen.value = false; performanceOpen.value = false;
@@ -707,6 +727,7 @@ createApp({
       equipamentos: () => fetchEquipamentos(),
       alertas: () => enterAlertHistory(),
       ordens: () => fetchOrdens(),
+      equipe: () => fetchEquipe(),
       telemetria: () => enterTelemetry(),
       tendencias: () => fetchTrends(),
       historico: () => fetchHistorico(),
@@ -716,7 +737,8 @@ createApp({
       prompts: () => fetchPrompts(),
     };
     function navigate(v) {
-      if (v === 'prompts' && !isAdminOrGestor.value) return;
+      if (isOperador.value && !['equipamentos', 'alertas', 'localizacoes', 'perfil'].includes(v)) return;
+      if ((v === 'prompts' || v === 'equipe') && !isAdminOrGestor.value) return;
       if (v !== 'tendencias') { trendPage.filtersOpen = false; trendPage.expanded = false; }
       view.value = v; fetchers[v]?.();
     }
@@ -740,7 +762,7 @@ createApp({
     }
 
     async function fetchDashboard({ silent = false } = {}) {
-      if (silent && dashboardKpisLoading.value) return;
+      if (isOperador.value || (silent && dashboardKpisLoading.value)) return;
       const request = ++dashboardRequest, company = globalEmpresa.value, userId = me.value?.id;
       dashboardKpisLoading.value = true; dashboardKpisError.value = '';
       const p = new URLSearchParams({ incluir_desempenho: String(performanceOpen.value && !dashboardAdminOverview.value && !isTecnico.value) });
@@ -777,7 +799,7 @@ createApp({
       trendMonitor.error = '';
     }
     async function refreshTrendMonitoring() {
-      if (!token.value || document.hidden || trendMonitor.busy ||
+      if (isOperador.value || !token.value || document.hidden || trendMonitor.busy ||
           (view.value === 'tendencias' && trendPage.busy)) return;
       const request = ++trendMonitorRequest;
       const company = globalEmpresa.value, session = token.value;
@@ -963,6 +985,7 @@ createApp({
         if (filters.equipamentos.search) p.set('search', filters.equipamentos.search);
         if (filters.equipamentos.status) p.set('status', filters.equipamentos.status);
         if (filters.equipamentos.setor) p.set('localizacao__setor', filters.equipamentos.setor);
+        if (filters.equipamentos.criticidade) p.set('criticidade', filters.equipamentos.criticidade);
         const empFilter = filters.equipamentos.empresa || globalEmpresa.value;
         if (empFilter) p.set('empresa', empFilter);
         const d = await api('/api/equipamentos/?' + p);
@@ -974,6 +997,42 @@ createApp({
         // Busca todos os sensores para exibir a contagem na tabela de equipamentos
         await fetchSensoresAll();
       });
+    }
+
+    const equipmentSummary = computed(() => {
+      const items = lists.equipamentos || [];
+      return {
+        total: items.length,
+        ativos: items.filter(e => e.status === 'ativo').length,
+        inativos: items.filter(e => e.status === 'inativo').length,
+        critA: items.filter(e => e.criticidade === 'A').length,
+      };
+    });
+    const equipmentHasFilters = computed(() => Boolean(
+      filters.equipamentos.search || filters.equipamentos.status || filters.equipamentos.setor ||
+      filters.equipamentos.empresa || filters.equipamentos.criticidade
+    ));
+    function isEquipmentQuickFilterActive(kind) {
+      if (kind === 'todos') return !filters.equipamentos.status && !filters.equipamentos.criticidade;
+      if (kind === 'critA') return filters.equipamentos.criticidade === 'A' && !filters.equipamentos.status;
+      return filters.equipamentos.status === kind && !filters.equipamentos.criticidade;
+    }
+    function applyEquipmentQuickFilter(kind) {
+      if (kind === 'todos') {
+        filters.equipamentos.status = '';
+        filters.equipamentos.criticidade = '';
+      } else if (kind === 'critA') {
+        filters.equipamentos.status = '';
+        filters.equipamentos.criticidade = 'A';
+      } else {
+        filters.equipamentos.status = kind;
+        filters.equipamentos.criticidade = '';
+      }
+      return fetchEquipamentos();
+    }
+    function clearEquipamentosFilters() {
+      Object.assign(filters.equipamentos, { search: '', status: '', setor: '', empresa: '', criticidade: '' });
+      return fetchEquipamentos();
     }
 
     function alertParams() {
@@ -1051,13 +1110,118 @@ createApp({
       view.value = 'alertas'; return enterAlertHistory();
     }
 
-    const orderState = reactive({ busy: false, error: '', count: 0, total: 0, triage: 0 });
+    const alertPeriodFilterCount = computed(() => [filters.alertas.from, filters.alertas.to].filter(Boolean).length);
+    const alertPageStats = computed(() => {
+      const items = lists.alertas || [];
+      return {
+        total: items.length,
+        ativos: items.filter(a => a.status === 'ativo').length,
+        resolvidos: items.filter(a => a.status === 'resolvido').length,
+        limite: items.filter(a => a.origem === 'limite').length,
+        tendencia: items.filter(a => a.origem === 'tendencia').length,
+      };
+    });
+    function alertQuickFilterActive(kind) {
+      const f = filters.alertas;
+      if (kind === 'todos') return !f.status && !f.origem;
+      if (kind === 'ativo' || kind === 'resolvido') return f.status === kind && !f.origem;
+      if (kind === 'limite' || kind === 'tendencia') return f.origem === kind && !f.status;
+      return false;
+    }
+    function applyAlertQuickFilter(kind) {
+      if (kind === 'todos') {
+        filters.alertas.status = '';
+        filters.alertas.origem = '';
+      } else if (kind === 'ativo' || kind === 'resolvido') {
+        filters.alertas.status = kind;
+        filters.alertas.origem = '';
+      } else if (kind === 'limite' || kind === 'tendencia') {
+        filters.alertas.origem = kind;
+        filters.alertas.status = '';
+      }
+      return fetchAlertas();
+    }
+    function alertDurationLabel(alerta) {
+      if (!alerta) return '—';
+      if (alerta.data_normalizacao && alerta.data_alerta) {
+        const ms = Date.parse(alerta.data_normalizacao) - Date.parse(alerta.data_alerta);
+        if (Number.isFinite(ms) && ms >= 0) {
+          const mins = Math.max(1, Math.round(ms / 60000));
+          if (mins < 60) return `${mins} min`;
+          const h = Math.floor(mins / 60);
+          const m = mins % 60;
+          if (h < 24) return m ? `${h}h ${m}min` : `${h}h`;
+          const d = Math.floor(h / 24);
+          return `${d}d ${h % 24}h`;
+        }
+      }
+      if (alerta.status === 'ativo') return 'Em aberto';
+      return '—';
+    }
+    function alertTriggerSummary(alerta) {
+      if (!alerta) return { headline: 'Ocorrência', metric: '', pct: null, tone: 'neutral', isTelemetry: false };
+      const det = alerta.dados_deteccao || {};
+      const analiseDet = det.analise || {};
+      const analiseCur = alerta.dados_analise || {};
+      const unit = det.unidade_medida || analiseCur.unidade_medida || '';
+      const unitSuffix = unit ? ' ' + unit : '';
+      const limit = det.limite_operacional ?? analiseCur.limite_operacional ?? null;
+      let val = analiseDet.ultimo_valor ?? analiseDet.current_value ?? null;
+      if (val == null && Array.isArray(det.leituras) && det.leituras.length) {
+        val = det.leituras[det.leituras.length - 1]?.valor ?? null;
+      }
+      if (val == null) val = analiseCur.ultimo_valor ?? null;
+
+      if (alerta.origem === 'limite' && val != null && limit != null && Number(limit) > 0) {
+        const pct = Math.round((Number(val) / Number(limit)) * 1000) / 10;
+        return {
+          headline: `${formatNumber(val)}${unitSuffix} / ${formatNumber(limit)}${unitSuffix}`,
+          metric: `${formatNumber(pct)}% do limite`,
+          pct,
+          tone: Number(val) >= Number(limit) ? 'danger' : 'warn',
+          isTelemetry: true,
+        };
+      }
+      if (alerta.origem === 'tendencia') {
+        const slope = analiseDet.slope_per_hour ?? analiseCur.slope_per_hour ?? null;
+        const hrs = analiseDet.projected_breach_hours ?? analiseCur.projected_breach_hours ?? null;
+        const dir = analiseDet.direction ?? analiseCur.direction ?? null;
+        const arrow = dir === 'decreasing' ? '↘' : dir === 'increasing' ? '↗' : '📈';
+        if (slope != null) {
+          const sign = Number(slope) > 0 ? '+' : '';
+          return {
+            headline: `${arrow} ${sign}${formatNumber(slope)}${unitSuffix}/h`,
+            metric: hrs != null ? `Previsão em ${trendMinutes(Number(hrs) * 60)}` : (val != null ? `Leitura: ${formatNumber(val)}${unitSuffix}` : 'Tendência confirmada'),
+            pct: null,
+            tone: 'warn',
+            isTelemetry: true,
+          };
+        }
+      }
+      const desc = String(det.descricao || alerta.descricao || '').replace(/\s+/g, ' ').trim();
+      const shortDesc = desc.length > 90 ? desc.slice(0, 90).trimEnd() + '…' : (desc || 'Sem detalhes registrados');
+      return {
+        headline: det.tipo_alerta || alerta.tipo_alerta || 'Ocorrência',
+        metric: shortDesc,
+        pct: null,
+        tone: alerta.status === 'ativo' ? 'danger' : 'neutral',
+        isTelemetry: false,
+      };
+    }
+
+    const orderState = reactive({
+      busy: false, error: '', count: 0, total: 0, triage: 0,
+      summary: {
+        em_aberto: 0, abertas: 0, pendentes: 0, sem_responsavel: 0, minhas: 0,
+        risco_seguranca: 0, preditivas: 0, prioridade_a: 0, limite: 0, a_definir: 0,
+      },
+    });
     const orderDetail = reactive({ open: false, id: null, order: null, busy: false, error: '' });
-    const orderAnalysis = reactive({ busy: false, error: '', text: '' });
+    const orderAnalysis = reactive({ busy: false, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
     let orderAnalysisRequest = 0;
     function resetOrderAnalysis() {
       ++orderAnalysisRequest;
-      Object.assign(orderAnalysis, { busy: false, error: '', text: '' });
+      Object.assign(orderAnalysis, { busy: false, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
     }
     async function analyzeOrder() {
       if (!orderDetail.open || !orderDetail.order || orderDetail.busy || orderAnalysis.busy) return;
@@ -1066,22 +1230,321 @@ createApp({
       const id = orderDetail.id, company = globalEmpresa.value, actor = me.value?.id;
       const current = () => request === orderAnalysisRequest && detailRequest === orderDetailRequest
         && orderDetail.open && orderDetail.id === id && company === globalEmpresa.value && actor === me.value?.id;
-      Object.assign(orderAnalysis, { busy: true, error: '', text: '' });
+      Object.assign(orderAnalysis, { busy: true, error: '', text: '', data: null, modelUsed: '', checkedSteps: {} });
       try {
         const data = await api(`/api/ordens-servico/${id}/analise-ia/`, { method: 'POST' });
         if (!current()) return;
-        if (typeof data?.response !== 'string' || !data.response.trim()) throw new Error('Resposta vazia');
-        orderAnalysis.text = data.response.trim();
+        const structured = data?.analysis && typeof data.analysis === 'object' && data.analysis.resumo_executivo ? data.analysis : null;
+        const text = typeof data?.response === 'string' && data.response.trim()
+          ? data.response.trim()
+          : (structured?.resumo_executivo || '');
+        if (!text && !structured) throw new Error('Resposta vazia');
+        orderAnalysis.data = structured;
+        orderAnalysis.text = text;
+        orderAnalysis.modelUsed = data?.model_used || '';
       } catch (error) {
         if (current()) orderAnalysis.error = error.fieldErrors?.detail || 'Não foi possível gerar a análise. Tente novamente.';
       } finally { if (current()) orderAnalysis.busy = false; }
     }
-    const orderExtraFilters = computed(() => [filters.ordens.tipo_os, filters.ordens.responsavel_escopo].filter(Boolean).length);
+    function toggleAnalysisStep(stepOrder) {
+      orderAnalysis.checkedSteps[stepOrder] = !orderAnalysis.checkedSteps[stepOrder];
+    }
+    async function copyOrderAnalysis() {
+      if (!orderAnalysis.text) return;
+      try {
+        await navigator.clipboard?.writeText(orderAnalysis.text);
+        toast('Análise copiada para a área de transferência.', 'success');
+      } catch {
+        toast('Não foi possível copiar automaticamente.', 'error');
+      }
+    }
+    const orderExtraFilters = computed(() => [
+      filters.ordens.tipo_os,
+      filters.ordens.responsavel_escopo,
+      filters.ordens.risco_seguranca,
+      filters.ordens.setor,
+    ].filter(Boolean).length);
+    const orderSectorOptions = computed(() => {
+      const sectors = new Set(availableSectors.value);
+      for (const order of lists.ordens || []) {
+        if (order?.equipamento_setor) sectors.add(order.equipamento_setor);
+      }
+      return [...sectors].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    });
     let orderDetailRequest = 0;
     let orderDetailTrigger = null;
-    const orderStatusLabel = status => ({ pendente: 'Pendente', andamento: 'Em andamento', concluida: 'Concluída', cancelada: 'Cancelada' }[status] || '—');
-    const orderTypeLabel = type => ({ preventiva: 'Preventiva', corretiva: 'Corretiva', preditiva: 'Preditiva' }[type] || '—');
-    const alertLevelLabel = level => ({ baixo: 'Baixo', medio: 'Médio', critico: 'Crítico' }[level] || 'Não registrado');
+    const orderStatusLabel = status => ({ aberta: 'Aberta', pendente: 'Pendente', concluida: 'Concluída' }[status] || '—');
+    const orderTypeLabel = type => ({ corretiva: 'Corretiva', preditiva: 'Preditiva' }[type] || '—');
+    const alertLevelLabel = level => ({ critico: 'Crítico' }[level] || 'Crítico');
+    const urgencyLabel = level => ({ imediata: 'Atenção imediata', alta: 'Urgência alta', moderada: 'Urgência moderada', monitoramento: 'Monitoramento' }[level] || 'Avaliação operacional');
+    const urgencyBadge = level => ({ imediata: 'badge-red', alta: 'badge-yellow', moderada: 'badge-blue', monitoramento: 'badge-green' }[level] || 'badge-gray');
+    const probabilityLabel = prob => ({ alta: 'Alta', media: 'Média', baixa: 'Baixa' }[prob] || 'Média');
+    const probabilityBadge = prob => ({ alta: 'badge-red', media: 'badge-yellow', baixa: 'badge-gray' }[prob] || 'badge-gray');
+    const actionTypeLabel = type => ({ seguranca: 'Segurança', inspecao: 'Inspeção', intervencao: 'Intervenção', monitoramento: 'Monitoramento' }[type] || 'Verificação');
+    const actionTypeBadge = type => ({ seguranca: 'badge-red', inspecao: 'badge-blue', intervencao: 'badge-yellow', monitoramento: 'badge-green' }[type] || 'badge-gray');
+
+    function orderDiagnosis(order) {
+      if (!order) return null;
+      if (order.diagnostico_abertura) return order.diagnostico_abertura;
+      const ev = order.evidencia_preditiva;
+      if (order.tipo_os === 'preditiva' && ev?.registrado_em) {
+        const val = ev.analise?.current_value ?? null;
+        const lim = ev.limite_operacional ?? null;
+        const pct = val != null && lim > 0 ? Math.round((val / lim) * 1000) / 10 : null;
+        const hrs = ev.analise?.projected_breach_hours ?? null;
+        const dir = ev.analise?.direction === 'decreasing' ? 'decrescente' : ev.analise?.direction === 'increasing' ? 'crescente' : 'anômala';
+        const unit = ev.unidade_medida || '';
+        const unitS = unit ? ' ' + unit : '';
+        const causaCurta = hrs != null && lim != null
+          ? `Tendência ${dir}: previsão de atingir ${formatNumber(lim)}${unitS} em ${trendMinutes(hrs * 60)}`
+          : `Tendência ${dir} confirmada em ${ev.sensor_nome || 'sensor monitorado'}`;
+        return {
+          origem: 'preditiva', origem_label: 'Tendência preditiva',
+          modo_abertura: 'automatica', modo_abertura_label: 'Automática',
+          causa_curta: causaCurta, motivo_abertura: ev.resumo || '',
+          resumo: ev.resumo || '',
+          sensor_id: ev.sensor_id || order.sensor_origem || null,
+          sensor_nome: ev.sensor_nome || null, sensor_tipo: null,
+          unidade_medida: unit, valor_observado: val, limite_operacional: lim,
+          percentual_limite: pct, faixa_disparo_pct: null, limites_pct: null,
+          ritmo_por_hora: ev.analise?.slope_per_hour ?? null, direcao: ev.analise?.direction || null,
+          previsao_limite_em: ev.analise?.projected_breach_at || null,
+          previsao_horas: hrs,
+          nivel_inicial: null, nivel_maximo: null,
+          total_ocorrencias: order.historico_alertas?.length || 0, alerta_ativo: false,
+          normalizado_em: null, texto_limpo: null,
+        };
+      }
+      const raw = String(order.descricao || '').split(/\n*---\s*Serviço realizado\s*\([^)]*\)\s*---\n*/i)[0].trim();
+      const causaCurta = order.tipo_os === 'preditiva'
+        ? 'Inspeção preditiva manual'
+        : 'Solicitação corretiva manual';
+      return {
+        origem: 'manual',
+        origem_label: order.tipo_os === 'preditiva' ? 'Inspeção preditiva' : 'Solicitação manual',
+        modo_abertura: 'manual', modo_abertura_label: 'Manual',
+        causa_curta: causaCurta, motivo_abertura: raw,
+        resumo: raw, sensor_id: order.sensor_origem || null, sensor_nome: null, sensor_tipo: null,
+        unidade_medida: '', valor_observado: null, limite_operacional: null, percentual_limite: null,
+        ritmo_por_hora: null, direcao: null, previsao_limite_em: null, previsao_horas: null,
+        nivel_inicial: null, nivel_maximo: null,
+        total_ocorrencias: order.historico_alertas?.length || 0, alerta_ativo: false,
+        normalizado_em: null, texto_limpo: raw,
+      };
+    }
+
+    function orderMeter(diag) {
+      if (!diag || diag.valor_observado == null || !diag.limite_operacional || diag.limite_operacional <= 0) return null;
+      const pct = diag.percentual_limite != null ? Number(diag.percentual_limite) : Math.round((diag.valor_observado / diag.limite_operacional) * 1000) / 10;
+      let tone = 'ok';
+      if (pct >= 100 || diag.origem === 'limite') tone = 'danger';
+      else if (diag.origem === 'preditiva') tone = 'warn';
+      return { pct, width: Math.max(4, Math.min(100, pct)), tone };
+    }
+
+    function inferSensorTypeKey(diag, order) {
+      const explicit = diag?.sensor_tipo_codigo || order?.sensor_origem_info?.tipo || '';
+      if (explicit) return String(explicit).toLowerCase();
+      const raw = String(diag?.sensor_tipo || order?.sensor_origem_info?.tipo_display || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (!raw) return '';
+      if (raw.includes('temp')) return 'temperatura';
+      if (raw.includes('vibr')) return 'vibracao';
+      if (raw.includes('press')) return 'pressao';
+      if (raw.includes('corrente')) return 'corrente';
+      if (raw.includes('umidad')) return 'umidade';
+      if (raw.includes('tens')) return 'tensao';
+      if (raw.includes('flux')) return 'fluxo';
+      return '';
+    }
+
+    function orderCauseSummary(order) {
+      const diag = orderDiagnosis(order);
+      if (!diag) return null;
+      const meter = orderMeter(diag);
+      const key = diag.origem === 'preditiva'
+        ? 'preditiva'
+        : diag.origem === 'limite'
+          ? 'limite'
+          : order.alerta_origem
+            ? 'alerta_manual'
+            : 'manual';
+      const meta = {
+        limite: { icon: '⚡', badgeLabel: 'Limite de sensor', shortBadgeLabel: 'Limite' },
+        preditiva: { icon: '📈', badgeLabel: 'Tendência preditiva', shortBadgeLabel: 'Tendência' },
+        alerta_manual: { icon: '🔔', badgeLabel: 'Alerta manual', shortBadgeLabel: 'Alerta manual' },
+        manual: { icon: '✋', badgeLabel: 'Abertura manual', shortBadgeLabel: 'Manual' },
+      }[key];
+      const modeLabel = diag.modo_abertura_label || (['limite', 'preditiva'].includes(diag.origem) ? 'Automática' : 'Manual');
+      const fallbackHeadline = {
+        limite: 'Limite operacional atingido',
+        preditiva: 'Tendência preditiva detectada',
+        alerta_manual: 'Alerta manual registrado',
+        manual: 'Solicitação corretiva manual',
+      }[key];
+      const headline = diag.causa_curta || fallbackHeadline;
+      let fullDetail = '';
+      if (diag.sensor_nome && diag.valor_observado != null && diag.limite_operacional != null) {
+        const unit = diag.unidade_medida ? ' ' + diag.unidade_medida : '';
+        const pctTxt = diag.percentual_limite != null ? ` (${formatNumber(diag.percentual_limite)}%)` : '';
+        const base = `${diag.sensor_nome}: ${formatNumber(diag.valor_observado)} / ${formatNumber(diag.limite_operacional)}${unit}${pctTxt}`;
+        fullDetail = diag.origem === 'preditiva' && diag.previsao_horas != null
+          ? `${base} · previsão em ${trendMinutes(diag.previsao_horas * 60)}`
+          : base;
+      } else {
+        fullDetail = (diag.motivo_abertura || diag.texto_limpo || diag.resumo || '').replace(/\s+/g, ' ').trim();
+      }
+      const detail = fullDetail.length > 110 ? fullDetail.slice(0, 110).trimEnd() + '…' : fullDetail;
+      const occurrences = diag.total_ocorrencias ?? (order.historico_alertas?.length || 0);
+      const isTelemetry = ['limite', 'preditiva'].includes(key) || diag.valor_observado != null;
+      const sensorName = diag.sensor_nome || order.sensor_origem_info?.nome || '';
+      const sensorTypeKey = inferSensorTypeKey(diag, order);
+      const sensorTypeLabel = diag.sensor_tipo || order.sensor_origem_info?.tipo_display || (sensorTypeKey ? sensorTipoLabel(sensorTypeKey) : '');
+      const sensorIcon = sensorTypeKey ? sensorTipoIcon(sensorTypeKey) : '⬡';
+      const unit = diag.unidade_medida || order.sensor_origem_info?.unidade_medida || '';
+      const valueFormatted = diag.valor_observado != null ? formatNumber(diag.valor_observado) : '';
+      const limitFormatted = diag.limite_operacional != null ? formatNumber(diag.limite_operacional) : '';
+      const pctFormatted = meter ? `${formatNumber(meter.pct)}%` : '';
+      const rateFormatted = diag.ritmo_por_hora != null
+        ? `${diag.ritmo_por_hora > 0 ? '+' : ''}${formatNumber(diag.ritmo_por_hora)}${unit ? ' ' + unit : ''}/h`
+        : '';
+      const etaFormatted = diag.previsao_horas != null ? trendMinutes(diag.previsao_horas * 60) : '';
+      const directionIcon = diag.direcao === 'decreasing' ? '↘' : diag.direcao === 'increasing' ? '↗' : '';
+      const normalized = Boolean(!diag.alerta_ativo && diag.normalizado_em);
+      const tone = meter?.tone || (key === 'limite' ? 'danger' : key === 'preditiva' ? 'warn' : 'neutral');
+      return {
+        key,
+        icon: meta.icon,
+        badgeLabel: meta.badgeLabel,
+        shortBadgeLabel: meta.shortBadgeLabel,
+        modeLabel,
+        headline,
+        detail,
+        fullDetail,
+        meter,
+        occurrences,
+        peakLevel: diag.nivel_maximo || null,
+        activeAlert: Boolean(diag.alerta_ativo),
+        isTelemetry,
+        sensorName,
+        sensorTypeKey,
+        sensorTypeLabel,
+        sensorIcon,
+        valueFormatted,
+        limitFormatted,
+        unit,
+        pctFormatted,
+        rateFormatted,
+        etaFormatted,
+        directionIcon,
+        normalized,
+        tone,
+      };
+    }
+
+    function orderProblemPreview(order) {
+      const diag = orderDiagnosis(order);
+      if (!diag) return null;
+      if (diag.sensor_nome && diag.valor_observado != null && diag.limite_operacional != null) {
+        const unit = diag.unidade_medida ? ' ' + diag.unidade_medida : '';
+        const base = `${diag.sensor_nome}: ${formatNumber(diag.valor_observado)} / ${formatNumber(diag.limite_operacional)}${unit}`;
+        if (diag.origem === 'preditiva' && diag.previsao_horas != null) {
+          return {
+            sensor: true,
+            tone: diag.percentual_limite >= 100 ? 'danger' : 'warn',
+            text: `${base} · previsão em ${trendMinutes(diag.previsao_horas * 60)}`,
+          };
+        }
+        const pct = diag.percentual_limite != null ? ` (${formatNumber(diag.percentual_limite)}%)` : '';
+        return {
+          sensor: true,
+          tone: diag.nivel_maximo === 'critico' || (diag.percentual_limite ?? 0) >= 100 ? 'danger' : 'warn',
+          text: `${base}${pct}`,
+        };
+      }
+      const clean = (diag.texto_limpo || diag.resumo || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return null;
+      return {
+        sensor: false,
+        tone: 'neutral',
+        text: clean.length > 96 ? clean.slice(0, 96).trimEnd() + '…' : clean,
+      };
+    }
+
+    function fmtRelativeAge(value) {
+      if (!value) return '—';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '—';
+      const diffMs = Date.now() - date.getTime();
+      if (diffMs < 60000) return 'agora';
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 60) return `há ${mins} min`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) {
+        const remMins = mins % 60;
+        return remMins >= 10 && hours < 6 ? `há ${hours}h ${remMins}m` : `há ${hours}h`;
+      }
+      const days = Math.floor(hours / 24);
+      if (days < 30) return `há ${days} ${days === 1 ? 'dia' : 'dias'}`;
+      const months = Math.floor(days / 30);
+      return `há ${months} ${months === 1 ? 'mês' : 'meses'}`;
+    }
+
+    function fmtShortDate(value) {
+      if (!value) return '—';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '—';
+      return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function fmtCurrency(value) {
+      if (value == null || value === '') return '—';
+      const num = Number(value);
+      if (!Number.isFinite(num)) return '—';
+      return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function orderAgeTone(value, status) {
+      if (status === 'concluida' || !value) return 'normal';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return 'normal';
+      const hours = (Date.now() - date.getTime()) / 3600000;
+      if (hours >= 72) return 'critical';
+      if (hours >= 24) return 'warn';
+      return 'normal';
+    }
+
+    function applyOrderQuickFilter(preset) {
+      Object.assign(filters.ordens, {
+        status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', responsavel_escopo: '', risco_seguranca: '',
+      });
+      if (preset === 'abertas' || preset === 'livres') filters.ordens.status = 'aberta';
+      else if (preset === 'pendentes') filters.ordens.status = 'pendente';
+      else if (preset === 'minhas') filters.ordens.responsavel_escopo = 'minhas';
+      else if (preset === 'prioridade_a') filters.ordens.prioridade = 'A';
+      else if (preset === 'a_definir') filters.ordens.prioridade = 'a_definir';
+      else if (preset === 'risco') filters.ordens.risco_seguranca = 'true';
+      else if (preset === 'preditivas') filters.ordens.tipo_os = 'preditiva';
+      else if (preset === 'limite') filters.ordens.origem_abertura = 'limite';
+      return fetchOrdens();
+    }
+
+    function isOrderQuickFilterActive(preset) {
+      const f = filters.ordens;
+      if (preset === 'abertas' || preset === 'livres') return f.status === 'aberta' && !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'pendentes') return f.status === 'pendente' && !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (f.status !== 'em_aberto' && f.status !== 'abertas') return false;
+      if (preset === 'em_aberto') return !f.responsavel_escopo && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'minhas') return f.responsavel_escopo === 'minhas' && !f.prioridade && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'prioridade_a') return f.prioridade === 'A' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'a_definir') return f.prioridade === 'a_definir' && !f.responsavel_escopo && !f.tipo_os && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'risco') return f.risco_seguranca === 'true';
+      if (preset === 'preditivas') return f.tipo_os === 'preditiva' && !f.risco_seguranca && !f.origem_abertura;
+      if (preset === 'limite') return f.origem_abertura === 'limite' && !f.risco_seguranca && !f.tipo_os;
+      return false;
+    }
     function orderEscalations(order) {
       return (order.historico_alertas || []).flatMap(alert => (alert.historico_niveis || []).map(event => ({ ...event, alerta_id: alert.id })))
         .sort((a, b) => new Date(b.registrado_em || b.ocorrido_em) - new Date(a.registrado_em || a.ocorrido_em));
@@ -1137,6 +1600,7 @@ createApp({
     function syncOrderDetails(saved) {
       if (!saved?.id) return;
       if (view.value === 'tendencias') { refreshTrendAttendance(true); fetchTrends(); }
+      if (view.value === 'equipe') { fetchEquipe({ silent: true }); }
       if (orderDetail.order?.id === saved.id) {
         resetOrderAnalysis();
         orderDetail.order = { ...orderDetail.order, ...saved, _assumindo: false };
@@ -1147,10 +1611,10 @@ createApp({
     let orderRequest = 0;
     function orderParams() {
       const p = new URLSearchParams();
-      for (const key of ['responsavel_escopo', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os']) {
+      for (const key of ['responsavel_escopo', 'responsavel', 'equipamento', 'setor', 'search', 'prioridade', 'tipo_os', 'origem_abertura', 'risco_seguranca']) {
         if (filters.ordens[key]) p.set(key, String(filters.ordens[key]));
       }
-      if (filters.ordens.status === 'abertas') p.set('abertas', 'true');
+      if (filters.ordens.status === 'em_aberto' || filters.ordens.status === 'abertas') p.set('abertas', 'true');
       else if (filters.ordens.status) p.set('status', filters.ordens.status);
       if (globalEmpresa.value) p.set('equipamento__empresa', globalEmpresa.value);
       return p;
@@ -1167,15 +1631,91 @@ createApp({
         orderState.count = data?.count ?? lists.ordens.length;
         orderState.total = data?.total_escopo ?? orderState.count;
         orderState.triage = data?.a_definir ?? 0;
+        if (data?.resumo_fila) {
+          Object.assign(orderState.summary, data.resumo_fila);
+        }
       } catch (error) {
         if (request === orderRequest) { lists.ordens = []; orderState.count = 0; orderState.triage = 0; orderState.error = 'Não foi possível carregar as OS. Tente novamente.'; }
       } finally { if (request === orderRequest) orderState.busy = false; }
     }
     function selectOrderPriority(value) { filters.ordens.prioridade = value; return fetchOrdens(); }
     function clearOrderFilters() {
-      Object.assign(filters.ordens, { search: '', status: 'abertas', prioridade: '', tipo_os: '', abertas: true,
-        responsavel_escopo: '', equipamento: '', setor: '' });
+      Object.assign(filters.ordens, { search: '', status: 'em_aberto', prioridade: '', tipo_os: '', origem_abertura: '', abertas: true,
+        responsavel_escopo: '', responsavel: '', equipamento: '', setor: '', risco_seguranca: '' });
       return fetchOrdens();
+    }
+
+    // ─ Equipe por colaborador (Item 3) ──────────────
+    const teamState = reactive({
+      busy: false, error: '', dias: '30', search: '', filter: 'todos',
+      selectedId: null, tab: 'em_andamento', atualizadoEm: null,
+      resumo: { total_colaboradores: 0, com_os_aberta: 0, total_em_andamento: 0, total_concluidas: 0, sem_responsavel: 0 },
+      colaboradores: [],
+    });
+    let teamRequest = 0;
+    function resetTeamState() {
+      ++teamRequest;
+      Object.assign(teamState, {
+        busy: false, error: '', search: '', filter: 'todos',
+        selectedId: null, tab: 'em_andamento', atualizadoEm: null,
+        resumo: { total_colaboradores: 0, com_os_aberta: 0, total_em_andamento: 0, total_concluidas: 0, sem_responsavel: 0 },
+        colaboradores: [],
+      });
+    }
+    async function fetchEquipe({ silent = false } = {}) {
+      if (!isAdminOrGestor.value) return;
+      const request = ++teamRequest;
+      const company = globalEmpresa.value;
+      const actor = me.value?.id;
+      if (!silent) teamState.busy = true;
+      teamState.error = '';
+      try {
+        const p = new URLSearchParams();
+        if (company) p.set('empresa_id', company);
+        if (teamState.dias) p.set('dias', teamState.dias);
+        const query = p.toString();
+        const data = await api('/api/dashboards/equipe/' + (query ? '?' + query : ''));
+        if (request !== teamRequest || company !== globalEmpresa.value || actor !== me.value?.id) return;
+        if (!data || !Array.isArray(data.colaboradores)) throw new Error('Resposta indisponível');
+        teamState.colaboradores = data.colaboradores;
+        teamState.resumo = data.resumo || { total_colaboradores: 0, com_os_aberta: 0, total_em_andamento: 0, total_concluidas: 0, sem_responsavel: 0 };
+        teamState.atualizadoEm = data.atualizado_em || new Date().toISOString();
+        if (!teamState.colaboradores.some(c => Number(c.id) === Number(teamState.selectedId))) {
+          teamState.selectedId = teamState.colaboradores[0]?.id ?? null;
+        }
+      } catch (err) {
+        if (request === teamRequest) teamState.error = err?.message || 'Não foi possível carregar a visão da equipe.';
+      } finally {
+        if (request === teamRequest) teamState.busy = false;
+      }
+    }
+    const filteredTeamMembers = computed(() => {
+      const q = searchKey(teamState.search);
+      return (teamState.colaboradores || []).filter(c => {
+        if (teamState.filter === 'com_os' && !(c.em_andamento_count > 0)) return false;
+        if (teamState.filter === 'livres' && c.em_andamento_count > 0) return false;
+        if (!q) return true;
+        return searchKey([c.nome, c.username, c.cargo, c.empresa_nome, c.tipo_usuario].filter(Boolean).join(' ')).includes(q);
+      });
+    });
+    const selectedTeamMember = computed(() => {
+      const list = filteredTeamMembers.value;
+      if (!list.length) return null;
+      return list.find(c => Number(c.id) === Number(teamState.selectedId)) || list[0];
+    });
+    function openCollaboratorView(userId) {
+      teamState.selectedId = Number(userId);
+      teamState.tab = 'em_andamento';
+      return navigate('equipe');
+    }
+    function openCollaboratorOrders(member) {
+      if (!member?.id) return;
+      Object.assign(filters.ordens, {
+        search: '', status: '', prioridade: '', tipo_os: '', origem_abertura: '',
+        abertas: false, responsavel_escopo: '', responsavel: String(member.id),
+        equipamento: '', setor: '', risco_seguranca: '',
+      });
+      return navigate('ordens');
     }
 
     const equipmentGuide = reactive({ busy: false, error: '', current: null, types: [] });
@@ -1300,9 +1840,25 @@ createApp({
       rows: [], busy: false, error: '', updatedAt: null, detail: null,
     });
     let trendPageRequest = 0;
-    const trendEquipments = computed(() => [...new Map(trendPage.rows.map(trend =>
-      [trend.sensor_info.equipamento_id, { id: trend.sensor_info.equipamento_id, nome: trend.sensor_info.equipamento_nome, setor:trend.sensor_info.setor }])).values()]
-      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.id - b.id));
+    const trendEquipments = computed(() => {
+      const map = new Map();
+      for (const trend of trendPage.rows) {
+        const eqId = trend.sensor_info.equipamento_id;
+        if (!map.has(eqId)) {
+          map.set(eqId, {
+            id: eqId,
+            nome: trend.sensor_info.equipamento_nome,
+            setor: trend.sensor_info.setor,
+            anomalousCount: 0,
+            openOrderCount: 0,
+          });
+        }
+        const entry = map.get(eqId);
+        if (trendCondition(trend) === 'anomalous') entry.anomalousCount += 1;
+        if (trendOrderSummary(trend).open_count > 0) entry.openOrderCount += 1;
+      }
+      return [...map.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.id - b.id);
+    });
     const trendEquipmentOptions = computed(() => trendEquipments.value.filter(e =>
       searchKey(e.nome).includes(searchKey(trendPage.equipmentSearch))));
     function searchKey(value) { return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim(); }
@@ -1520,6 +2076,81 @@ createApp({
         expired_projection:'Estimativa vencida · aguardando novas leituras', limit_reached:'Limite atingido · consultar alerta por limite',
         outside_horizon:'Previsão além da antecedência · em acompanhamento', within_horizon:'Previsão dentro da antecedência da O.S.'}[trend?.intervention_reason] || 'Aguardando análise';
     }
+    const trendOpenOrdersCount = computed(() =>
+      (trendPage.rows || []).filter(t => trendOrderSummary(t).open_count > 0).length
+    );
+    const trendAllSummary = computed(() => {
+      const rows = trendPage.rows || [];
+      return {
+        total: rows.length,
+        anomalous: rows.filter(t => trendCondition(t) === 'anomalous').length,
+        withOpenOrder: rows.filter(t => trendOrderSummary(t).open_count > 0).length,
+        normal: rows.filter(t => trendCondition(t) === 'normal').length,
+        insufficient: rows.filter(t => trendCondition(t) === 'insufficient').length,
+        disabled: rows.filter(t => trendCondition(t) === 'disabled').length,
+      };
+    });
+    function trendQuickFilterActive(kind) {
+      if (kind === 'todos') return !trendPage.condition && !trendPage.orderFilter;
+      if (kind === 'open_os') return trendPage.orderFilter === 'open' && !trendPage.condition;
+      return trendPage.condition === kind && !trendPage.orderFilter;
+    }
+    function applyTrendQuickFilter(kind) {
+      trendPage.equipment = '';
+      if (kind === 'todos') {
+        trendPage.condition = '';
+        trendPage.orderFilter = '';
+      } else if (kind === 'open_os') {
+        trendPage.condition = '';
+        trendPage.orderFilter = 'open';
+      } else {
+        trendPage.condition = kind;
+        trendPage.orderFilter = '';
+      }
+      applyTrendFilters();
+    }
+    function trendSensorBadgeInfo(sensorId) {
+      const row = (trendPage.rows || []).find(t => Number(t.sensor_id) === Number(sensorId));
+      if (!row) return { anomalous: false, openOrders: 0 };
+      return {
+        anomalous: trendCondition(row) === 'anomalous',
+        openOrders: trendOrderSummary(row).open_count || 0,
+      };
+    }
+    const trendReadingLimitPct = computed(() => {
+      const t = selectedTrend.value;
+      const r = trendLatestReading.value;
+      const limit = Number(t?.sensor_info?.limite_alerta);
+      const val = Number(r?.valor);
+      if (!t || !r || !Number.isFinite(limit) || limit <= 0 || !Number.isFinite(val)) return null;
+      const pct = Math.round((val / limit) * 1000) / 10;
+      return {
+        pct,
+        width: Math.min(100, Math.max(0, pct)),
+        tone: val >= limit ? 'danger' : pct >= 80 ? 'warn' : 'ok',
+      };
+    });
+    const trendKpiPrediction = computed(() => {
+      const t = selectedTrend.value;
+      if (!t) return { label: '—', sub: '', tone: 'neutral' };
+      if (!t.analysis_enabled) return { label: 'Desativada', sub: 'Análise desligada para este sensor', tone: 'neutral' };
+      if (t.insufficient_data) {
+        return { label: 'Em coleta', sub: trendHistoryProgress(t), tone: 'neutral' };
+      }
+      if (t.intervention_reason === 'limit_reached') {
+        return { label: 'Limite atingido', sub: 'Leitura já está na faixa crítica', tone: 'danger' };
+      }
+      if (t.projected_breach_at && t.intervention_reason !== 'expired_projection') {
+        const mins = Number(t.projected_breach_minutes);
+        return {
+          label: Number.isFinite(mins) && mins > 0 ? 'Em ~' + trendMinutes(mins) : fmtTimestamp(t.projected_breach_at),
+          sub: 'Estimado para ' + fmtShortDate(t.projected_breach_at),
+          tone: t.intervention_recommended ? 'danger' : 'warn',
+        };
+      }
+      if (t.direction === 'decreasing') return { label: 'Em queda', sub: 'Sem previsão de atingir limite superior', tone: 'ok' };
+      return { label: 'Estável', sub: 'Sem previsão de atingir o limite', tone: 'ok' };
+    });
     const trendPersistencePercent = computed({get:() => Math.round(trendConfigModal.form.persistencia_minima * 100), set:value => { trendConfigModal.form.persistencia_minima = Number(value) / 100; }});
     const trendR2Percent = computed({get:() => Math.round(trendConfigModal.form.r2_minimo * 100), set:value => { trendConfigModal.form.r2_minimo = Number(value) / 100; }});
     function buildTrendChart(trend) {
@@ -1624,6 +2255,11 @@ createApp({
       return result;
     }
     async function loadTelemetryOptions() {
+      if (isOperador.value) {
+        telemetry.equipments = await telemetryAll('/api/equipamentos/?limit=100');
+        telemetry.sensors = [];
+        return;
+      }
       const request = ++telemetryOptionsRequest;
       const company = globalEmpresa.value;
       telemetry.optionsError = '';
@@ -1712,6 +2348,41 @@ createApp({
       return fetchTelemetria();
     }
     function sensorTipoLabel(tipo) { return {temperatura:'Temperatura', vibracao:'Vibração', pressao:'Pressão', corrente:'Corrente elétrica', umidade:'Umidade'}[tipo] || tipo; }
+    function sensorTipoIcon(tipo) {
+      return { temperatura: '🌡', vibracao: '〰', pressao: '◉', corrente: '⚡', umidade: '💧', tensao: '⚡', fluxo: '⇄' }[tipo] || '⬡';
+    }
+    const telemetrySensorMap = computed(() => new Map((telemetry.sensors || []).map(s => [Number(s.id), s])));
+    const telemetryActiveSensorCount = computed(() => (telemetry.sensors || []).filter(s => s.ativo !== false).length);
+    const telemetryAdvancedFilterCount = computed(() => [
+      telemetry.min !== '', telemetry.max !== '', Boolean(telemetry.from), Boolean(telemetry.to),
+    ].filter(Boolean).length);
+    const telemetryActiveFilterCount = computed(() => [
+      Boolean(telemetry.equipment), Boolean(telemetry.sensor), Boolean(telemetry.search?.trim()),
+      Boolean(telemetry.tipo), telemetry.ativo !== '',
+      telemetry.min !== '', telemetry.max !== '', Boolean(telemetry.from), Boolean(telemetry.to),
+    ].filter(Boolean).length);
+    function telemetrySensorThresholdsSummary(sensor) {
+      if (!sensor || sensor.limite_alerta == null) return null;
+      const limit = Number(sensor.limite_alerta);
+      if (!Number.isFinite(limit) || limit <= 0) return null;
+      return { limit, unit: sensor.unidade_medida || '' };
+    }
+    function telemetryReadingStatus(row) {
+      const sensor = telemetrySensorMap.value.get(Number(row?.sensor));
+      const limit = Number(sensor?.limite_alerta);
+      const val = Number(row?.valor);
+      if (!sensor || !Number.isFinite(limit) || limit <= 0 || row?.valor == null || !Number.isFinite(val)) return null;
+      const pct = Math.round((val / limit) * 1000) / 10;
+      const exceeded = val >= limit;
+      return {
+        pct,
+        width: Math.min(100, Math.max(0, pct)),
+        tone: exceeded ? 'danger' : 'ok',
+        label: exceeded ? 'Acima do limite' : 'Normal',
+        limit,
+        sensorTipo: sensor.tipo,
+      };
+    }
     async function fetchTrends() {
       const request = ++trendPageRequest;
       const company = globalEmpresa.value;
@@ -1843,28 +2514,132 @@ createApp({
       });
     }
 
-    const osPrompt = reactive({ busy: false, saving: false, loaded: false, error: '', edit_text: '', original_text: '', is_customized: false });
+    const osPrompt = reactive({ busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
+    const promptCenter = reactive({ activeTab: 'analise_os', selectedKey: '', showOriginal: false, busy: false, saving: false, error: '' });
     const promptCompanyId = computed(() => isAdmin.value ? globalEmpresa.value : me.value?.empresa);
+    const promptScopeLabel = computed(() => {
+      if (promptCompanyId.value) return 'Empresa: ' + empresaNome(promptCompanyId.value);
+      return isAdmin.value ? 'Escopo: Padrão Global' : 'Sem empresa vinculada';
+    });
     let osPromptRequest = 0;
+    let promptListRequest = 0;
     function clearOsPrompt() {
       ++osPromptRequest;
-      Object.assign(osPrompt, { busy: false, saving: false, loaded: false, error: '', edit_text: '', original_text: '', is_customized: false });
+      ++promptListRequest;
+      Object.assign(osPrompt, { busy: false, saving: false, loaded: false, error: '', edit_text: '', saved_text: '', original_text: '', is_customized: false, updated_at: null });
+      Object.assign(promptCenter, { busy: false, saving: false, error: '' });
+      lists.prompts = [];
     }
+    const osPromptPresets = [
+      { label: 'Segurança & LOTO', text: '- Sempre destaque procedimentos de bloqueio e etiquetagem (LOTO) e EPIs obrigatórios antes de qualquer inspeção física.' },
+      { label: 'Lubrificação & Vibração', text: '- Para equipamentos rotativos, priorize verificação de lubrificação, temperatura de mancais, alinhamento e folga mecânica.' },
+      { label: 'Elétrica / NR-10', text: '- Em anomalias de corrente ou motores, inclua checagem de reaperto de conexões, isolamento e conformidade com NR-10.' },
+      { label: 'Peças & Estoque', text: '- Quando houver recorrência no histórico, sugira conferir disponibilidade de peças de reposição críticas antes da parada.' },
+    ];
+    function appendOsPromptTip(snippet) {
+      if (!osPrompt.loaded || osPrompt.saving) return;
+      const current = (osPrompt.edit_text || '').trim();
+      if (current.includes(snippet)) return;
+      osPrompt.edit_text = current ? `${current}\n${snippet}` : snippet;
+    }
+    const osPromptDirty = computed(() => osPrompt.loaded && osPrompt.edit_text.trim() !== (osPrompt.is_customized ? osPrompt.saved_text : osPrompt.original_text).trim());
+
+    const promptTabs = computed(() => {
+      const byCat = cat => (lists.prompts || []).filter(p => p.categoria === cat);
+      const countCust = arr => arr.filter(p => p.is_customized).length;
+      return [
+        { id: 'analise_os', icon: '✦', label: 'Análise de O.S.', customized: osPrompt.is_customized ? 1 : 0 },
+        { id: 'operacao', icon: '💬', label: 'Chat & Operação', customized: countCust(byCat('operacao')) },
+        { id: 'preditiva_financeiro', icon: '📈', label: 'Preditiva & Custos', customized: countCust(byCat('preditiva_financeiro')) },
+        { id: 'perfis', icon: '👤', label: 'Perfis da IA', customized: countCust(byCat('perfis')) },
+      ];
+    });
+    const customizedPromptsCount = computed(() =>
+      (osPrompt.is_customized ? 1 : 0) + (lists.prompts || []).filter(p => p.is_customized).length
+    );
+    const activeTabPrompts = computed(() =>
+      (lists.prompts || []).filter(p => p.categoria === promptCenter.activeTab)
+    );
+    const activePromptItem = computed(() => {
+      const items = activeTabPrompts.value;
+      if (!items.length) return null;
+      return items.find(p => p.key === promptCenter.selectedKey) || items[0];
+    });
+    function promptIsDirty(prompt) {
+      if (!prompt) return false;
+      const baseline = (prompt.is_customized ? prompt.custom_text : prompt.original_text) || '';
+      return (prompt.edit_text || '').trim() !== baseline.trim();
+    }
+    function selectPromptTab(tabId) {
+      promptCenter.activeTab = tabId;
+      promptCenter.showOriginal = false;
+      const items = (lists.prompts || []).filter(p => p.categoria === tabId);
+      promptCenter.selectedKey = items[0]?.key || '';
+    }
+    function selectPromptItem(key) {
+      promptCenter.selectedKey = key;
+      promptCenter.showOriginal = false;
+    }
+    function applyPromptExample(prompt, exampleText) {
+      if (!prompt || promptCenter.saving) return;
+      prompt.edit_text = exampleText;
+    }
+    function insertPromptVariable(prompt, token) {
+      if (!prompt || promptCenter.saving) return;
+      const current = prompt.edit_text || '';
+      if (current.includes(token)) return;
+      prompt.edit_text = current ? `${current}\n${token}` : token;
+    }
+
     function applyOsPrompt(data) {
-      Object.assign(osPrompt, { loaded: true, edit_text: data.effective_text, original_text: data.original_text, is_customized: data.is_customized });
+      Object.assign(osPrompt, {
+        loaded: true,
+        edit_text: data.effective_text,
+        saved_text: data.effective_text,
+        original_text: data.original_text,
+        is_customized: data.is_customized,
+        updated_at: data.updated_at || null,
+      });
+    }
+    async function fetchLegacyPrompts() {
+      if (!isAdminOrGestor.value) return;
+      if (!isAdmin.value && !promptCompanyId.value) return;
+      const request = ++promptListRequest, company = promptCompanyId.value || '', actor = me.value?.id;
+      const current = () => request === promptListRequest && (promptCompanyId.value || '') === company && actor === me.value?.id;
+      promptCenter.busy = true; promptCenter.error = '';
+      try {
+        const suffix = company ? '?empresa=' + company : '';
+        const data = await api('/api/gemini/prompts/' + suffix);
+        if (current() && Array.isArray(data)) {
+          lists.prompts = data.map(p => ({ ...p, edit_text: p.custom_text || p.original_text }));
+          if (promptCenter.activeTab !== 'analise_os' && !activeTabPrompts.value.some(p => p.key === promptCenter.selectedKey)) {
+            promptCenter.selectedKey = activeTabPrompts.value[0]?.key || '';
+          }
+        }
+      } catch {
+        if (current()) promptCenter.error = 'Não foi possível carregar os prompts da IA. Tente novamente.';
+      } finally {
+        if (current()) promptCenter.busy = false;
+      }
     }
     async function fetchPrompts() {
       clearOsPrompt();
-      if (!isAdminOrGestor.value || !promptCompanyId.value) return;
-      const request = osPromptRequest, company = promptCompanyId.value, actor = me.value?.id;
-      const current = () => request === osPromptRequest && company === promptCompanyId.value && actor === me.value?.id;
-      osPrompt.busy = true;
-      try {
-        const data = await api('/api/gemini/prompts/analise-os/?empresa=' + company);
-        if (current() && data) applyOsPrompt(data);
-      } catch {
-        if (current()) osPrompt.error = 'Não foi possível carregar as instruções. Tente novamente.';
-      } finally { if (current()) osPrompt.busy = false; }
+      if (!isAdminOrGestor.value) return;
+      const tasks = [fetchLegacyPrompts()];
+      if (promptCompanyId.value) {
+        const request = osPromptRequest, company = promptCompanyId.value, actor = me.value?.id;
+        const current = () => request === osPromptRequest && company === promptCompanyId.value && actor === me.value?.id;
+        osPrompt.busy = true;
+        tasks.push((async () => {
+          try {
+            const data = await api('/api/gemini/prompts/analise-os/?empresa=' + company);
+            if (current() && data) applyOsPrompt(data);
+          } catch {
+            if (current()) osPrompt.error = 'Não foi possível carregar as instruções. Tente novamente.';
+          } finally { if (current()) osPrompt.busy = false; }
+        })());
+      }
+      await Promise.all(tasks);
     }
     async function saveOsPrompt(restore = false) {
       if (!isAdminOrGestor.value || !promptCompanyId.value || !osPrompt.loaded || osPrompt.busy || osPrompt.saving) return;
@@ -1882,37 +2657,40 @@ createApp({
         if (current()) osPrompt.error = parseDjangoErrors(error.fieldErrors).custom_text || error.fieldErrors?.detail || 'Não foi possível salvar as instruções. Tente novamente.';
       } finally { if (current()) osPrompt.saving = false; }
     }
-    async function fetchLegacyPrompts() {
-      if (!isAdmin.value) return;
-      const actor = me.value?.id;
-      try {
-        const data = await api('/api/gemini/prompts/');
-        if (isAdmin.value && me.value?.id === actor && data) lists.prompts = data.map(p => ({ ...p, edit_text: p.custom_text || p.original_text }));
-      } catch { if (isAdmin.value && me.value?.id === actor) toast('Não foi possível carregar os outros prompts.', 'error'); }
-    }
-    function loadOtherPrompts(event) { if (event.target.open) fetchLegacyPrompts(); }
+    function loadOtherPrompts(event) { if (event?.target?.open) fetchLegacyPrompts(); }
 
     async function savePrompt(promptId, customText) {
+      if (!isAdminOrGestor.value || promptCenter.saving) return;
+      const item = (lists.prompts || []).find(p => p.id === promptId);
+      const trimmed = (customText || '').trim();
+      const payloadText = item && trimmed === (item.original_text || '').trim() ? '' : trimmed;
+      promptCenter.saving = true;
       try {
         await api(`/api/gemini/prompts/${promptId}/`, {
           method: 'PATCH',
-          body: JSON.stringify({ custom_text: customText })
+          body: JSON.stringify({ custom_text: payloadText })
         });
         toast('Prompt salvo com sucesso!', 'success');
         await fetchLegacyPrompts();
       } catch (e) {
         toast('Erro ao salvar prompt', 'error');
+      } finally {
+        promptCenter.saving = false;
       }
     }
 
     async function resetPrompt(promptId) {
-      if (!confirm('Tem certeza que deseja restaurar o prompt original?')) return;
+      if (!isAdminOrGestor.value || promptCenter.saving) return;
+      if (!confirm('Restaurar este prompt para o padrão de fábrica?')) return;
+      promptCenter.saving = true;
       try {
         await api(`/api/gemini/prompts/${promptId}/reset/`, { method: 'POST' });
-        toast('Prompt restaurado para o original!', 'success');
+        toast('Prompt restaurado para o padrão!', 'success');
         await fetchLegacyPrompts();
       } catch (e) {
         toast('Erro ao restaurar prompt', 'error');
+      } finally {
+        promptCenter.saving = false;
       }
     }
 
@@ -1934,6 +2712,7 @@ createApp({
         locationState.rows = locations.filter(loc => !company || equipmentById.has(Number(loc.equipamento))).map(loc => {
           const eq = equipmentById.get(Number(loc.equipamento));
           return { ...loc, name: eq?.nome || `Equipamento #${loc.equipamento}`, status: eq?.status || '',
+            modelo: eq?.modelo || '', tipo: eq?.tipo || '', numero_serie: eq?.numero_serie || '', criticidade: eq?.criticidade || null,
             companyId: eq?.empresa ?? null, company: companyById.get(Number(eq?.empresa)) || (eq?.empresa ? `Empresa #${eq.empresa}` : 'Empresa não informada') };
         });
       } catch {
@@ -1942,7 +2721,7 @@ createApp({
     }
 
     async function fetchEmpresasAll() {
-      if (isTecnico.value || lists.empresas.length) return;
+      if (isOperador.value || isTecnico.value || lists.empresas.length) return;
       lists.empresas = await telemetryAll('/api/empresas/?limit=200');
     }
     async function fetchEquipamentosAll() {
@@ -1951,7 +2730,7 @@ createApp({
       lists.equipamentos = normList(d);
     }
     async function fetchSensoresAll() {
-      if (lists.sensores.length) return;
+      if (isOperador.value || lists.sensores.length) return;
       const d = await api('/api/telemetria/sensores/?limit=999');
       lists.sensores = normList(d);
     }
@@ -1962,7 +2741,7 @@ createApp({
       lists.ordens = normList(d);
     }
     async function fetchUsuariosAll() {
-      if (isTecnico.value || lists.usuarios.length) return;
+      if (isOperador.value || isTecnico.value || lists.usuarios.length) return;
       const d = await api('/api/usuarios/?limit=999');
       const items = normList(d);
       sortByTipoUsuario(items);
@@ -1982,6 +2761,47 @@ createApp({
     }
 
     // ─ Modal / CRUD ───────────────────────────────────
+    const SENSOR_DEFAULT_UNITS = {
+      temperatura: '°C',
+      vibracao: 'mm/s',
+      pressao: 'bar',
+      corrente: 'A',
+      umidade: '%',
+    };
+    const EQUIPMENT_TYPE_SUGGESTIONS = [
+      'Motor Elétrico', 'Bomba Hidráulica', 'Compressor de Ar',
+      'Gerador', 'Prensa', 'Esteira', 'Ventilador Industrial', 'Redutor',
+    ];
+    const equipInlineSensors = reactive({ enabled: false, items: [] });
+    function addInlineSensorRow() {
+      equipInlineSensors.enabled = true;
+      equipInlineSensors.items.push({ nome: '', tipo: 'temperatura', unidade_medida: '°C', limite_alerta: null });
+    }
+    function removeInlineSensorRow(index) {
+      equipInlineSensors.items.splice(index, 1);
+      if (!equipInlineSensors.items.length) equipInlineSensors.enabled = false;
+    }
+    function onInlineSensorTypeChange(row) {
+      if (!row) return;
+      const defaultUnit = SENSOR_DEFAULT_UNITS[row.tipo] || '';
+      const knownDefaults = Object.values(SENSOR_DEFAULT_UNITS);
+      if (!row.unidade_medida || knownDefaults.includes(row.unidade_medida)) {
+        row.unidade_medida = defaultUnit;
+      }
+    }
+    function onSensorTypeChange() {
+      const defaultUnit = SENSOR_DEFAULT_UNITS[fd.tipo] || '';
+      const knownDefaults = Object.values(SENSOR_DEFAULT_UNITS);
+      if (!fd.unidade_medida || knownDefaults.includes(fd.unidade_medida)) {
+        fd.unidade_medida = defaultUnit;
+      }
+    }
+    const sensorEquipmentOptions = computed(() => {
+      const company = globalEmpresa.value ? Number(globalEmpresa.value) : (isAdmin.value ? null : me.value?.empresa);
+      const list = (lists.equipamentos || []).filter(e => !company || Number(e.empresa) === Number(company));
+      return [...list].sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+    });
+
     const modalConfig = {
       equipamento: {
         title: 'Equipamento', endpoint: '/api/equipamentos/',
@@ -1990,11 +2810,11 @@ createApp({
 
       ordem: {
         title: 'Ordem de Serviço', endpoint: '/api/ordens-servico/',
-        defaults: { titulo: '', tipo_os: 'preventiva', gravidade_condicao: 'ausente', risco_seguranca: false, status: 'pendente', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
+        defaults: { titulo: '', tipo_os: 'corretiva', gravidade_condicao: 'ausente', risco_seguranca: false, status: 'aberta', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
       },
       encerrar_os: {
         title: 'Encerrar O.S.', endpoint: '/api/ordens-servico/',
-        defaults: { titulo: '', tipo_os: 'preventiva', status: 'concluida', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
+        defaults: { titulo: '', tipo_os: 'corretiva', status: 'concluida', equipamento: null, responsavel: null, descricao: '', custo_pecas: null, custo_mao_de_obra: null }
       },
 
       empresa: {
@@ -2006,9 +2826,6 @@ createApp({
         defaults: {
           nome: '', tipo: '', unidade_medida: '', equipamento: null, empresa: null, ativo: true,
           limite_alerta: null,
-          limite_alerta_baixo_pct: 70.0,
-          limite_alerta_medio_pct: 85.0,
-          limite_alerta_critico_pct: 100.0,
         }
       },
       leitura: {
@@ -2024,7 +2841,7 @@ createApp({
 
       usuario: {
         title: 'Usuário', endpoint: '/api/usuarios/',
-        defaults: { username: '', email: '', first_name: '', last_name: '', tipo_usuario: 'tecnico', empresa: null, cargo: '', telefone: '' }
+        defaults: { username: '', email: '', first_name: '', last_name: '', tipo_usuario: 'operador', empresa: null, cargo: '', telefone: '' }
       },
       localizacao: {
         title: 'Localização', endpoint: '/api/localizacao/',
@@ -2045,11 +2862,22 @@ createApp({
     }
 
     async function openModal(type, options = {}) {
+      if (isOperador.value && !['ordem', 'change_password'].includes(type)) return;
       const cfg = modalConfig[type];
       modal.type = type; modal.title = 'Novo ' + cfg.title;
       modal.editId = null; modal.oldStatus = null; formErrors.value = {};
       resetForm(cfg.defaults);
 
+      if (type === 'equipamento') {
+        fd.empresa = globalEmpresa.value ? Number(globalEmpresa.value) : me.value?.empresa || null;
+        fd._setor = '';
+        fd._localizacaoId = null;
+        equipInlineSensors.enabled = false;
+        equipInlineSensors.items = [];
+      }
+      if (type === 'sensor' && options.equipamento) {
+        fd.equipamento = Number(options.equipamento);
+      }
       if (type === 'leitura') {
         const selectedSensorId = options.sensor || dashTelemetriaSensor.value;
         if (selectedSensorId) {
@@ -2057,7 +2885,6 @@ createApp({
         }
       }
 
-      if (type === 'equipamento') fd.empresa = globalEmpresa.value ? Number(globalEmpresa.value) : me.value?.empresa || null;
       modal.open = true;
       if (type === 'equipamento') await loadEquipmentGuide();
       if (['equipamento', 'ordem', 'sensor', 'localizacao', 'leitura'].includes(type)) {
@@ -2075,10 +2902,19 @@ createApp({
     }
 
     async function editItem(type, item) {
+      if (isOperador.value) return;
       const cfg = modalConfig[type];
       modal.type = type; modal.title = 'Editar ' + cfg.title;
       modal.editId = item.id; modal.oldStatus = item.status; formErrors.value = {};
-      resetForm({ ...cfg.defaults, ...item }); modal.open = true;
+      resetForm({ ...cfg.defaults, ...item });
+      if (type === 'equipamento') {
+        const loc = (lists.localizacoes || []).find(l => Number(l.equipamento) === Number(item.id));
+        fd._setor = loc?.setor || '';
+        fd._localizacaoId = loc?.id || null;
+        equipInlineSensors.enabled = false;
+        equipInlineSensors.items = [];
+      }
+      modal.open = true;
       if (type === 'equipamento') await loadEquipmentGuide();
 
       if (['equipamento', 'ordem', 'sensor', 'localizacao', 'leitura'].includes(type)) {
@@ -2095,11 +2931,39 @@ createApp({
       if (type === 'historico') await fetchOrdensAll();
     }
 
-    async function saveItem() {
+    async function saveItem(opts = {}) {
+      const addAnother = Boolean(opts && opts.addAnother);
       const cfg = modalConfig[modal.type];
       modal.saving = true; formErrors.value = {};
       try {
         const payload = { ...fd };
+        const setorText = modal.type === 'equipamento' ? String(payload._setor || '').trim() : '';
+        const localizacaoId = modal.type === 'equipamento' ? (payload._localizacaoId || null) : null;
+        delete payload._setor;
+        delete payload._localizacaoId;
+
+        if (modal.type === 'equipamento' && !modal.editId && equipInlineSensors.enabled && equipInlineSensors.items.length) {
+          for (let idx = 0; idx < equipInlineSensors.items.length; idx++) {
+            const s = equipInlineSensors.items[idx];
+            const lim = Number(s.limite_alerta);
+            if (!String(s.nome || '').trim() || !s.tipo || !String(s.unidade_medida || '').trim() || !Number.isFinite(lim) || lim <= 0) {
+              formErrors.value._global = `Preencha nome, tipo, unidade e limite (> 0) do sensor #${idx + 1}.`;
+              toast(formErrors.value._global, 'error');
+              modal.saving = false;
+              return;
+            }
+          }
+        }
+
+        if (modal.type === 'sensor') {
+          delete payload.empresa;
+        }
+
+        if (isOperador.value && modal.type === 'ordem') {
+          for (const key of Object.keys(payload)) {
+            if (!['equipamento', 'titulo', 'descricao', 'risco_seguranca'].includes(key)) delete payload[key];
+          }
+        }
 
         // Limpa FKs vazias
         ['empresa', 'equipamento', 'sensor', 'ordem_servico', 'responsavel'].forEach(k => {
@@ -2107,15 +2971,16 @@ createApp({
         });
 
         // Garante valores válidos para campos choice da OS
-        if (modal.type === 'ordem' || modal.type === 'encerrar_os') {
-          if (payload.status === 'concluida' && !payload.responsavel && me.value?.id) {
+        if (!isOperador.value && (modal.type === 'ordem' || modal.type === 'encerrar_os')) {
+          const statusValidos = ['aberta', 'pendente', 'concluida'];
+          const tiposValidos = ['corretiva', 'preditiva'];
+          for (const key of ['prioridade', 'prioridade_automatica', 'prioridade_manual', 'prioridade_origem', 'prioridade_herdada_conhecida', 'justificativa_prioridade', 'criticidade_na_abertura', 'justificativa_criticidade_na_abertura', 'criterios_criticidade_na_abertura']) delete payload[key];
+          if (!statusValidos.includes(payload.status)) payload.status = payload.responsavel ? 'pendente' : 'aberta';
+          if (payload.status === 'aberta') payload.responsavel = null;
+          else if ((payload.status === 'pendente' || payload.status === 'concluida') && !payload.responsavel && me.value?.id) {
             payload.responsavel = me.value.id;
           }
-          const statusValidos = ['pendente', 'andamento', 'concluida', 'cancelada'];
-          const tiposValidos = ['preventiva', 'corretiva', 'preditiva'];
-          for (const key of ['prioridade', 'prioridade_automatica', 'prioridade_manual', 'prioridade_origem', 'prioridade_herdada_conhecida', 'justificativa_prioridade', 'criticidade_na_abertura', 'justificativa_criticidade_na_abertura', 'criterios_criticidade_na_abertura']) delete payload[key];
-          if (!statusValidos.includes(payload.status)) payload.status = 'pendente';
-          if (!tiposValidos.includes(payload.tipo_os)) payload.tipo_os = 'preventiva';
+          if (!tiposValidos.includes(payload.tipo_os)) payload.tipo_os = 'corretiva';
         }
 
         // Se for encerrar O.S., mesclar o relato do técnico na descrição
@@ -2137,23 +3002,93 @@ createApp({
         }
 
         let createdOsId = modal.editId;
+        let savedRecord = null;
         if (modal.editId) {
-          const saved = await api(cfg.endpoint + modal.editId + '/', {
+          savedRecord = await api(cfg.endpoint + modal.editId + '/', {
             method: 'PUT',
             body: JSON.stringify(payload),
           });
-          if (modal.type === 'ordem' || modal.type === 'encerrar_os') syncOrderDetails(saved);
+          if (modal.type === 'ordem' || modal.type === 'encerrar_os') syncOrderDetails(savedRecord);
         } else {
-          const res = await api(cfg.endpoint, { method: 'POST', body: JSON.stringify(payload) });
-          if ((modal.type === 'ordem' || modal.type === 'encerrar_os') && res) createdOsId = res.id;
+          savedRecord = await api(cfg.endpoint, { method: 'POST', body: JSON.stringify(payload) });
+          if ((modal.type === 'ordem' || modal.type === 'encerrar_os') && savedRecord) createdOsId = savedRecord.id;
+        }
+
+        let createdSensorsCount = 0;
+        let failedSensorsCount = 0;
+        if (modal.type === 'equipamento' && savedRecord?.id) {
+          if (setorText) {
+            try {
+              if (localizacaoId) {
+                await api(`/api/localizacao/${localizacaoId}/`, { method: 'PUT', body: JSON.stringify({ equipamento: savedRecord.id, setor: setorText }) });
+              } else {
+                await api('/api/localizacao/', { method: 'POST', body: JSON.stringify({ equipamento: savedRecord.id, setor: setorText }) });
+              }
+            } catch {
+              toast('Equipamento salvo, mas não foi possível salvar o setor.', 'error');
+            }
+          }
+          if (!modal.editId && equipInlineSensors.enabled && equipInlineSensors.items.length) {
+            for (const s of equipInlineSensors.items) {
+              try {
+                await api('/api/telemetria/sensores/', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    equipamento: savedRecord.id,
+                    nome: String(s.nome).trim(),
+                    tipo: s.tipo,
+                    unidade_medida: String(s.unidade_medida).trim(),
+                    limite_alerta: Number(s.limite_alerta),
+                    ativo: true,
+                  }),
+                });
+                createdSensorsCount++;
+              } catch {
+                failedSensorsCount++;
+              }
+            }
+          }
         }
 
         if (modal.type === 'equipamento' && equipModal.open && equipModal.equipamento?.id === modal.editId) {
           equipModal.equipamento = await api('/api/equipamentos/' + modal.editId + '/');
           await loadEquipmentAssessment(equipModal.equipamento);
         }
+
+        if (modal.type === 'sensor' && equipModal.open && Number(equipModal.equipamento?.id) === Number(payload.equipamento)) {
+          await fetchEquipamentoSensors(equipModal.equipamento.id);
+          if (!equipModal.selectedSensor && equipModal.sensors.length) {
+            equipModal.selectedSensor = equipModal.sensors[0].id;
+          }
+        }
+
+        if (modal.type === 'sensor' && addAnother && !modal.editId) {
+          fd.nome = '';
+          fd.limite_alerta = null;
+          lists.sensores = [];
+          await fetchSensoresAll();
+          if (view.value === 'telemetria') await enterTelemetry();
+          toast('Sensor salvo! Cadastre o próximo.', 'success');
+          return;
+        }
+
         modal.open = false;
-        toast(modal.type === 'change_password' ? 'Senha alterada com sucesso!' : (modal.editId ? 'Atualizado com sucesso!' : 'Criado com sucesso!'), 'success');
+        if (modal.type === 'equipamento') {
+          lists.equipamentos = [];
+          lists.sensores = [];
+          if (createdSensorsCount > 0 && failedSensorsCount === 0) {
+            toast(`Equipamento criado com ${createdSensorsCount} sensor(es)!`, 'success');
+          } else if (failedSensorsCount > 0) {
+            toast(`Equipamento criado (${createdSensorsCount} sensor(es) salvo(s), ${failedSensorsCount} falhou).`, 'error');
+          } else {
+            toast(modal.editId ? 'Atualizado com sucesso!' : 'Criado com sucesso!', 'success');
+          }
+        } else {
+          toast(isOperador.value && modal.type === 'ordem' ? `O.S. #${createdOsId} aberta. Aguarde o atendimento da manutenção.` : modal.type === 'change_password' ? 'Senha alterada com sucesso!' : (modal.editId ? 'Atualizado com sucesso!' : 'Criado com sucesso!'), 'success');
+        }
+        if (modal.type === 'sensor') {
+          lists.sensores = [];
+        }
         if (modal.type === 'leitura') {
           await Promise.all([
             fetchDashboard(),
@@ -2180,20 +3115,64 @@ createApp({
       } catch { toast('Erro ao excluir', 'error'); }
     }
 
+    function onOrderFormStatusChange() {
+      if (fd.status === 'aberta') fd.responsavel = null;
+      else if (fd.status === 'pendente' && !fd.responsavel && me.value?.id) fd.responsavel = me.value.id;
+    }
+
+    function onOrderFormResponsibleChange() {
+      if (fd.status !== 'concluida') fd.status = fd.responsavel ? 'pendente' : 'aberta';
+    }
+
+    async function ensureAssignableUsers() {
+      if (!isAdminOrGestor.value || lists.usuarios.length) return;
+      try {
+        await fetchUsuariosAll();
+      } catch (err) {
+        console.warn('Falha ao carregar usuários para atribuição:', err);
+      }
+    }
+
+    async function assignOrderResponsible(order, rawUserId) {
+      if (!order?.id || order._assumindo) return;
+      const userId = rawUserId === '' || rawUserId === null || rawUserId === undefined ? null : Number(rawUserId);
+      if (userId !== null && !Number.isFinite(userId)) return;
+      order._assumindo = true;
+      const payload = { responsavel: userId, status: userId ? 'pendente' : 'aberta' };
+      try {
+        const saved = await api('/api/ordens-servico/' + order.id + '/', { method: 'PATCH', body: JSON.stringify(payload) });
+        const fallbackName = userId ? usuarioNome(userId) : null;
+        const merged = {
+          ...order,
+          ...(saved || payload),
+          responsavel_nome: saved?.responsavel_nome ?? fallbackName,
+        };
+        order.responsavel = merged.responsavel ?? null;
+        order.status = merged.status;
+        order.responsavel_nome = merged.responsavel_nome || null;
+        syncOrderDetails(merged);
+        if (view.value === 'ordens') fetchOrdens();
+        toast(userId ? `O.S. #${order.id} atribuída para ${order.responsavel_nome || 'responsável selecionado'}.` : `O.S. #${order.id} liberada para Aberta.`, 'success');
+      } catch (e) {
+        toast(e?.fieldErrors?.responsavel || e?.message || 'Erro ao atualizar responsável da O.S.', 'error');
+      } finally {
+        order._assumindo = false;
+      }
+    }
+
     async function assumirOS(o) {
       if (!me.value?.id) return;
       if (o._assumindo) return;
-      if (!confirm('Deseja assumir esta Ordem de Serviço?')) return;
       o._assumindo = true;
-      const payload = { responsavel: me.value.id };
-      if (o.status === 'pendente') payload.status = 'andamento';
+      const payload = { responsavel: me.value.id, status: 'pendente' };
       try {
         const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify(payload) });
-        toast('O.S. assumida com sucesso!', 'success');
+        toast(`O.S. #${o.id} assumida (status: Pendente).`, 'success');
         o.responsavel = me.value.id;
-        if (payload.status) o.status = payload.status;
-        o.responsavel_nome = me.value.first_name || me.value.username || 'Você';
+        o.status = 'pendente';
+        o.responsavel_nome = userDisplayName.value || me.value.username || 'Você';
         syncOrderDetails(saved || o);
+        if (view.value === 'ordens') fetchOrdens();
       } catch(e) {
         toast('Erro ao assumir O.S.', 'error');
         return;
@@ -2210,20 +3189,20 @@ createApp({
       }
     }
 
-    async function iniciarAtendimento(o) {
+    async function liberarOS(o) {
       if (!me.value?.id) return;
       if (o._assumindo) return;
       o._assumindo = true;
-      const payload = { responsavel: me.value.id, status: 'andamento' };
       try {
-        const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify(payload) });
-        toast('Atendimento iniciado!', 'success');
-        o.responsavel = me.value.id;
-        o.status = 'andamento';
+        const saved = await api('/api/ordens-servico/' + o.id + '/', { method: 'PATCH', body: JSON.stringify({ responsavel: null, status: 'aberta' }) });
+        toast(`O.S. #${o.id} liberada para Aberta (sem atribuição).`, 'success');
+        o.responsavel = null;
+        o.responsavel_nome = null;
+        o.status = 'aberta';
         syncOrderDetails(saved || o);
+        if (view.value === 'ordens') fetchOrdens();
       } catch(e) {
-        toast('Erro ao iniciar atendimento.', 'error');
-        return;
+        toast('Erro ao liberar O.S. para Aberta.', 'error');
       } finally {
         o._assumindo = false;
       }
@@ -2508,8 +3487,9 @@ createApp({
     function nivelBadge(n) { return { critico: 'badge-red', medio: 'badge-yellow', baixo: 'badge-green' }[n] || 'badge-gray'; }
     function nivelColor(n) { return { critico: 'var(--signal)', medio: 'var(--warn)', baixo: 'var(--teal)' }[n] || 'var(--ink4)'; }
     function statusBadge(s) { return { ativo: 'badge-blue', resolvido: 'badge-green', ignorado: 'badge-gray' }[s] || 'badge-gray'; }
-    function eqStatusBadge(s) { return { ativo: 'badge-green', manutencao: 'badge-yellow', inativo: 'badge-gray' }[s] || 'badge-gray'; }
-    function ordemStatusBadge(s) { return { pendente: 'badge-blue', andamento: 'badge-yellow', concluida: 'badge-green', cancelada: 'badge-gray' }[s] || 'badge-gray'; }
+    function eqStatusBadge(s) { return { ativo: 'badge-green', inativo: 'badge-gray' }[s] || 'badge-gray'; }
+    function eqStatusLabel(s) { return { ativo: 'Ativo', inativo: 'Inativo' }[s] || 'Sem status'; }
+    function ordemStatusBadge(s) { return { aberta: 'badge-yellow', pendente: 'badge-blue', concluida: 'badge-green' }[s] || 'badge-gray'; }
 
     // AJUSTE: Classes baseadas nas novas prioridades do Django
     function prioridadeBadge(p) { return { A: 'badge-red', B: 'badge-yellow', C: 'badge-green', critica: 'badge-red', alta: 'badge-orange', media: 'badge-yellow', baixa: 'badge-green' }[p] || 'badge-gray'; }
@@ -2625,13 +3605,14 @@ createApp({
         }
       }
       equipModal.equipamento = equipment;
-      loadEquipmentAssessment(equipment);
+      if (!isOperador.value) loadEquipmentAssessment(equipment);
       equipModal.selectedSensor = null;
       equipModal.readings = [];
       equipModal.error = '';
       equipModal.refreshing = false;
       equipModal.ordens = [];
       equipModal.osFilter = 'todas';
+      if (isOperador.value) return;
       await fetchEquipamentoSensors(equipment.id);
       fetchEquipamentoOrdens(equipment.id);
       if (equipModal.sensors.length) {
@@ -2685,7 +3666,7 @@ createApp({
     function empresaNome(id) {
       if (id == null) return '—';
       const e = lists.empresas.find(e => e.id === id);
-      return e ? e.nome : `#${id}`;
+      return e ? e.nome : Number(id) === Number(me.value?.empresa) ? me.value?.empresa_nome || `#${id}` : `#${id}`;
     }
     function sensorNome(id) {
       if (id == null) return '—';
@@ -2734,20 +3715,12 @@ createApp({
     }
 
     function computeSensorThresholds(sensor) {
-      if (!sensor) return null;
-      const limit = parseFloat(sensor.limite_alerta) || 0;
-      const lowPct = sensor.limite_alerta_baixo_pct !== undefined && sensor.limite_alerta_baixo_pct !== null ? parseFloat(sensor.limite_alerta_baixo_pct) : 70;
-      const medPct = sensor.limite_alerta_medio_pct !== undefined && sensor.limite_alerta_medio_pct !== null ? parseFloat(sensor.limite_alerta_medio_pct) : 85;
-      const critPct = sensor.limite_alerta_critico_pct !== undefined && sensor.limite_alerta_critico_pct !== null ? parseFloat(sensor.limite_alerta_critico_pct) : 100;
+      if (!sensor || sensor.limite_alerta == null) return null;
+      const limit = parseFloat(sensor.limite_alerta);
+      if (!Number.isFinite(limit) || limit <= 0) return null;
       return {
         limit,
         unit: sensor.unidade_medida || '',
-        lowPct,
-        medPct,
-        critPct,
-        lowValue: limit ? (limit * lowPct / 100).toFixed(2) : '—',
-        medValue: limit ? (limit * medPct / 100).toFixed(2) : '—',
-        critValue: limit ? (limit * critPct / 100).toFixed(2) : '—',
       };
     }
 
@@ -2757,19 +3730,17 @@ createApp({
 
     const sensorModalThresholds = computed(() => {
       if (modal.type !== 'sensor') return null;
-      const sensor = {
+      return computeSensorThresholds({
         limite_alerta: fd.limite_alerta,
-        limite_alerta_baixo_pct: fd.limite_alerta_baixo_pct,
-        limite_alerta_medio_pct: fd.limite_alerta_medio_pct,
-        limite_alerta_critico_pct: fd.limite_alerta_critico_pct,
         unidade_medida: fd.unidade_medida,
-      };
-      return computeSensorThresholds(sensor);
+      });
     });
 
     function onGlobalEmpresaChange() {
       resetLocations();
+      resetTeamState();
       closeABC(); closeEquipModal();
+      filters.ordens.responsavel = '';
       ++dashboardRequest; dashboardKpisLoading.value = false; dashboardSummary.value = null; dashboardUpdatedAt.value = null; dashSetor.value = ''; dashEquipamento.value = ''; performanceOpen.value = false; liveOpen.value = false;
       clearTrendDemo(); resetTrendMonitoring();
       ++dashboardSummaryRequest; dashboardSummary.value = null; dashAlerts.value = []; alertCount.value = 0;
@@ -2811,7 +3782,7 @@ createApp({
         await fetchMe();
         // Carrega lista de empresas para o filtro global do admin
         await fetchEmpresasAll();
-        navigate('dashboard');
+        navigate(isOperador.value ? 'equipamentos' : 'dashboard');
         startTrendPolling();
       }
       document.addEventListener('visibilitychange', onTrendVisibilityChange);
@@ -2984,8 +3955,8 @@ createApp({
         promptText = 'Analise as detecções críticas recentes e suas leituras. Quais verificações e atendimentos nas O.S. vinculadas são recomendados?';
       } else if (type === 'O Que Fazer') {
         promptText = 'O que devo fazer com as ordens de serviço pendentes e como priorizá-las em campo?';
-      } else if (type === 'Sugerir Preventivas') {
-        promptText = 'Com base nos sensores de telemetria e ordens abertas, quais manutenções preventivas você sugere realizar?';
+      } else if (type === 'Inspeções Preditivas') {
+        promptText = 'Com base nas tendências dos sensores de telemetria e ordens abertas, quais inspeções preditivas você sugere priorizar?';
       }
       // Gestor
       else if (type === 'Status Empresa') {
@@ -3089,11 +4060,22 @@ createApp({
 
     return {
       locationState, locationGroups, filteredLocationGroups, locationEquipmentCount,
+      locationInactiveCount, locationGroupStats,
       locationSectorPageCount, locationSectorPage, locationSectorRows, selectedLocationGroup,
       locationEquipmentPageCount, locationEquipmentPage, locationEquipmentRows,
       clearLocationFilters, selectLocationSector, changeLocationSectorPage, changeLocationEquipmentPage, applyLocationSearch,
-      orderAnalysis, analyzeOrder, osPrompt, promptCompanyId, saveOsPrompt, loadOtherPrompts,
-      orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters,
+      equipmentSummary, equipmentHasFilters, isEquipmentQuickFilterActive, applyEquipmentQuickFilter, clearEquipamentosFilters, eqStatusLabel,
+      sensorTipoIcon, telemetrySensorMap, telemetryActiveSensorCount, telemetryAdvancedFilterCount, telemetryActiveFilterCount,
+      telemetrySensorThresholdsSummary, telemetryReadingStatus,
+      orderAnalysis, analyzeOrder, toggleAnalysisStep, copyOrderAnalysis,
+      osPrompt, osPromptPresets, osPromptDirty, appendOsPromptTip, promptCompanyId, promptScopeLabel, saveOsPrompt, loadOtherPrompts,
+      promptCenter, promptTabs, customizedPromptsCount, activeTabPrompts, activePromptItem, promptIsDirty,
+      selectPromptTab, selectPromptItem, applyPromptExample, insertPromptVariable,
+      orderDetail, openOrderDetails, closeOrderDetails, orderDetailKeydown, orderStatusLabel, orderTypeLabel, orderExtraFilters, orderSectorOptions,
+      urgencyLabel, urgencyBadge, probabilityLabel, probabilityBadge, actionTypeLabel, actionTypeBadge,
+      orderDiagnosis, orderMeter, orderCauseSummary, orderProblemPreview, orderAgeTone, fmtRelativeAge, fmtShortDate, fmtCurrency,
+      applyOrderQuickFilter, isOrderQuickFilterActive, ensureAssignableUsers, assignOrderResponsible,
+      onOrderFormStatusChange, onOrderFormResponsibleChange,
       alertLevelLabel, orderEscalations, orderLastEscalation, fmtTimestamp,
       orderState, orderParams, selectOrderPriority, clearOrderFilters, equipmentGuide, equipmentAssessment, criteriaModal,
       loadEquipmentGuide, acceptEquipmentSuggestion, openCriteria, loadCriteria, saveCriteria, criticidadeLabel, historicPriorityLabel, priorityOrigin,
@@ -3106,7 +4088,11 @@ createApp({
       modal, fd, formErrors, globalEmpresa,
       alertHistory, alertSensors, alertEvidence, alertReadings, alertThresholds, alertChart, enterAlertHistory,
       openAlertaDetails, closeAlertaDetails, openAlertaOS, openAlertaSensor, showEquipmentAlerts,
-      isAdmin, isAdminOrGestor, isTecnico, userInitial, viewTitle, osSemTecnicoCount,
+      alertPeriodFilterCount, alertPageStats, alertQuickFilterActive, applyAlertQuickFilter, alertDurationLabel, alertTriggerSummary,
+      teamState, fetchEquipe, filteredTeamMembers, selectedTeamMember, openCollaboratorView, openCollaboratorOrders,
+      SENSOR_DEFAULT_UNITS, EQUIPMENT_TYPE_SUGGESTIONS, equipInlineSensors, addInlineSensorRow, removeInlineSensorRow, onInlineSensorTypeChange, onSensorTypeChange, sensorEquipmentOptions,
+      trendOpenOrdersCount, trendAllSummary, trendQuickFilterActive, applyTrendQuickFilter, trendSensorBadgeInfo, trendReadingLimitPct, trendKpiPrediction,
+      isAdmin, isAdminOrGestor, isTecnico, isOperador, userInitial, userDisplayName, userRoleLabel, userRoleDetail, viewTitle, osSemTecnicoCount,
       doLogin, logout, navigate, debouncedFetch,
       telemetry, telemetrySensors, telemetryCount, telemetryRows, trendSummary, trendChart, trendPage, trendCount, trendRows, trendEquipments, trendSensors,
       selectedTrend, selectedTrendChart, buildTrendChart, setTrendTimePreset,
@@ -3122,7 +4108,7 @@ createApp({
       clearTelemetryFilters, changeTelemetryPage, enterTelemetry,
       fetchEquipamentos, fetchAlertas, fetchOrdens, fetchTelemetria,
       fetchHistorico, fetchEmpresas, fetchUsuarios, fetchLocalizacoes, fetchPrompts, fetchPage, fetchDashboard,
-      openModal, editItem, saveItem, deleteItem, exportData, assumirOS, iniciarAtendimento, openEncerrarOS,
+      openModal, editItem, saveItem, deleteItem, exportData, assumirOS, liberarOS, openEncerrarOS,
       formatNumber, fmtDate, nivelBadge, nivelColor, statusBadge, eqStatusBadge,
       ordemStatusBadge, prioridadeBadge, prioridadeIcon, prioridadeLabel,
       eqNome, getEquipamentoInfo, osTitulo, osEquipNome, eqEmpresaNome, empresaNome, sensorNome, locSetor, custoTotal, countSensores, usuarioNome,

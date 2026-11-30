@@ -22,7 +22,7 @@ def get_open_orders(user):
     equipamentos = get_user_equipment_queryset(user)
     return OrdemServico.objects.filter(
         equipamento__in=equipamentos,
-        status__in=['pendente', 'andamento']
+        status__in=['aberta', 'pendente']
     ).select_related('equipamento', 'responsavel')
 
 
@@ -161,7 +161,6 @@ def build_base_context(user):
         'company_name': user.empresa.nome if getattr(user, 'empresa', None) else 'Sem empresa vinculada',
         'total_equipment': equipamentos.count(),
         'active_equipment': equipamentos.filter(status='ativo').count(),
-        'maintenance_equipment': equipamentos.filter(status='manutencao').count(),
         'inactive_equipment': equipamentos.filter(status='inativo').count(),
         'alerts': alerts,
         'open_orders': open_orders,

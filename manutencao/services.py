@@ -13,20 +13,10 @@ def registros_alerta(alerta):
         return timezone.localtime(data).strftime('%d/%m/%Y %H:%M:%S %z')
 
     evidencia = alerta.dados_deteccao or {}
-    rotulos = dict(alerta.NIVEL_CHOICES)
-    inicial = evidencia.get('nivel')
-    nivel = rotulos.get(inicial, 'inicial não registrado')
-    registros = [(
+    return [(
         f'[ABERTURA DO ALERTA #{alerta.pk} · {horario(alerta.data_alerta)}] '
-        f'Nível {nivel}.\n{evidencia.get("descricao") or alerta.descricao}'
+        f'{evidencia.get("descricao") or alerta.descricao}'
     )]
-    for evento in alerta.historico_niveis or []:
-        registros.append(
-            f'[ELEVAÇÃO DO ALERTA #{alerta.pk} · {horario(evento["ocorrido_em"])} · '
-            f'{rotulos.get(evento["nivel_anterior"], evento["nivel_anterior"])} → '
-            f'{rotulos.get(evento["nivel"], evento["nivel"])}]\n{evento["descricao"]}'
-        )
-    return registros
 
 
 def acrescentar_registros_alerta(ordem, alerta):
@@ -63,14 +53,14 @@ class PrioridadeOSService:
     """A classe vigente do equipamento é copiada uma única vez na abertura."""
 
     @classmethod
-    def calcular(cls, equipamento, tipo_os=None, gravidade='ausente', risco_seguranca=False, prioridade_plano=None):
+    def calcular(cls, equipamento, tipo_os=None, gravidade='ausente', risco_seguranca=False):
         classe = equipamento.criticidade if equipamento.criticidade in ('A', 'B', 'C') else None
         motivo = (f'Prioridade {classe}: criticidade do equipamento na abertura.' if classe
                   else 'A definir: equipamento sem criticidade avaliada na abertura; requer triagem do gestor.')
         return classe, motivo, classe
 
     @classmethod
-    def preencher(cls, dados, equipamento, prioridade_plano=None):
+    def preencher(cls, dados, equipamento):
         prioridade, justificativa, criticidade = cls.calcular(equipamento)
         dados.update({
             'prioridade': prioridade, 'prioridade_automatica': prioridade,
@@ -93,7 +83,7 @@ class PrioridadeOSService:
         alerta = Alerta.objects.select_for_update().get(pk=alerta.pk)
         if alerta.status != 'ativo':
             return None
-        gravidade = {'baixo': 'baixa', 'medio': 'moderada', 'critico': 'critica'}[alerta.nivel]
+        gravidade = 'critica'
         titulo = f'MANUTENÇÃO: {alerta.tipo_alerta}'
         ordem = OrdemServico.objects.select_for_update().filter(pk=alerta.ordem_servico_id).first()
         if ordem is None:
@@ -104,9 +94,9 @@ class PrioridadeOSService:
             ordem = OrdemServico.objects.select_for_update().filter(
                 equipamento_id=alerta.equipamento_id, sensor_origem_id=alerta.sensor_id,
                 tipo_os='corretiva', alerta_origem__origem='limite',
-                status__in=['pendente', 'andamento'],
+                status__in=['aberta', 'pendente'],
             ).order_by('pk').first()
-        if ordem and ordem.status in ('concluida', 'cancelada'):
+        if ordem and ordem.status == 'concluida':
             return ordem
         dados = cls.preencher({
             'tipo_os': 'corretiva', 'gravidade_condicao': gravidade, 'risco_seguranca': False,
@@ -115,7 +105,7 @@ class PrioridadeOSService:
         if ordem is None:
             return OrdemServico.objects.create(
                 equipamento=alerta.equipamento, alerta_origem=alerta, sensor_origem=alerta.sensor,
-                titulo=titulo, descricao=descricao, status='pendente', **dados,
+                titulo=titulo, descricao=descricao, status='aberta', **dados,
             )
         peso_gravidade = {'ausente': 0, 'baixa': 1, 'moderada': 2, 'alta': 3, 'critica': 4}
         agravou = peso_gravidade[gravidade] > peso_gravidade[ordem.gravidade_condicao]
@@ -143,9 +133,8 @@ class PrioridadeOSService:
             return None
 
         gravidade = {
-            'baixo': 'baixa', 'medio': 'moderada',
-            'alto': 'alta', 'critico': 'critica',
-        }.get(dados.get('risk_level'), 'moderada')
+            'normal': 'moderada', 'alto': 'alta', 'critico': 'critica',
+        }.get(dados.get('risk_level'), 'alta')
         prioridade, justificativa, criticidade = cls.calcular(
             alerta.equipamento, 'preditiva', gravidade,
         )
@@ -176,7 +165,7 @@ class PrioridadeOSService:
                     titulo=titulo,
                     descricao=(evidencia.get('resumo', '') + '\n\n' + descricao).strip(),
                     evidencia_preditiva=evidencia,
-                    status='pendente',
+                    status='aberta',
                     prioridade=prioridade,
                     gravidade_condicao=gravidade,
                     prioridade_automatica=prioridade,
@@ -186,7 +175,7 @@ class PrioridadeOSService:
                         alerta.equipamento.justificativa_criticidade or ''
                     ),
                 )
-            elif ordem.status in ('pendente', 'andamento'):
+            elif ordem.status in ('aberta', 'pendente'):
                 ordem.gravidade_condicao = gravidade
                 acrescentar_registros_alerta(ordem, alerta)
                 ordem.save(update_fields=[
@@ -204,7 +193,7 @@ def alterar_prioridade(ordem, usuario, justificativa, prioridade=None, restaurar
     ordem = OrdemServico.objects.select_for_update().get(pk=ordem.pk)
     if usuario.tipo_usuario != 'admin' and ordem.equipamento.empresa_id != usuario.empresa_id:
         raise PermissionDenied('A OS deve pertencer à sua empresa.')
-    if ordem.status not in ('pendente', 'andamento'):
+    if ordem.status not in ('aberta', 'pendente'):
         raise ValidationError({'prioridade': 'Uma OS encerrada não pode mudar de prioridade.'})
     justificativa = (justificativa or '').strip()
     if not justificativa:

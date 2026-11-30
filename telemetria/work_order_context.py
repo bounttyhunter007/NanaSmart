@@ -15,7 +15,7 @@ def attach_predictive_order_summaries(trends, user):
     orders = visible_work_orders(user).filter(tipo_os='preditiva').annotate(
         context_sensor_id=Coalesce('sensor_origem_id', 'alerta_origem__sensor_id'),
     ).filter(context_sensor_id__in=by_sensor)
-    opened = Q(status__in=('pendente', 'andamento'))
+    opened = Q(status__in=('aberta', 'pendente'))
     counts = orders.order_by().values('context_sensor_id').annotate(
         total=Count('pk'), open_count=Count('pk', filter=opened),
     )

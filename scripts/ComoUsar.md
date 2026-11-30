@@ -6,26 +6,27 @@ Este documento descreve brevemente os scripts disponíveis em `scripts/` e como 
 
 Substitui a base por dados sintéticos com nomes operacionais, com cadastros compatíveis,
 cronologia validada, histórico recente para KPIs e cenários previsíveis.
-O [roteiro completo](../DOCS/APRESENTACAO_DADOS.md) explica as contas e os três perfis.
+O [roteiro completo](../DOCS/APRESENTACAO_DADOS.md) explica as contas e os quatro perfis.
 
 ```powershell
 # Consulta parâmetros e migrações; não altera a base
 python scripts/seed_db.py --check
 
 # Geração destrutiva, atômica e reproduzível
-python scripts/seed_db.py --empresas 2 --equipamentos 10 --funcionarios 4 --days 120 --seed 42
+python scripts/seed_db.py --empresas 2 --equipamentos 10 --funcionarios 5 --days 120 --seed 42
 
 # Limpeza sem repopulação
 python scripts/seed_db.py --clean-only
 ```
 
-- Padrões: duas empresas, dez equipamentos por empresa, quatro funcionários
-  (um gestor e três técnicos), 120 dias e semente 42.
-- Empresas, equipamentos e dias devem ser positivos; funcionários têm mínimo dois.
+- Padrões: duas empresas, dez equipamentos por empresa, cinco funcionários
+  (um gestor, três técnicos e um operador), 120 dias e semente 42.
+- Empresas, equipamentos e dias devem ser positivos; funcionários têm mínimo três (gestor, técnico e operador).
   Com menos de três equipamentos/empresa, avisa que a cobertura é parcial.
-- Cada empresa recebe equipamentos A/B/C, trabalho pendente e em andamento para
-  cada técnico, ordens livres e conclusões recentes com custos. Com cinco ativos,
-  também há equipamento em manutenção e inativo.
+- Cada empresa também recebe um operador de consulta, que pode abrir O.S. manual aberta e sem responsável. O login aparece no resumo. Consulte [perfis e permissões](../DOCS/PERFIS_E_PERMISSOES.md).
+- Cada empresa recebe equipamentos A/B/C, trabalho pendente atribuído para
+  cada técnico, ordens abertas (sem atribuição) e conclusões recentes com custos. Com cinco ativos,
+  também há equipamento inativo.
 - Os três primeiros equipamentos são motor estável, bomba com tendência de
   temperatura e compressor de reserva com pressão crítica, vibração recuperada
   e recorrência de temperatura. Os episódios seguem os serviços reais.
@@ -35,9 +36,8 @@ python scripts/seed_db.py --clean-only
 - A limpeza e a geração são uma transação: falhas revertem ambas. Superusuários e
   perfis `admin` preservam credenciais e perdem o vínculo com empresas removidas.
   Superusuários recebem o perfil `admin` utilizado nas permissões da aplicação.
-- O resumo após o commit imprime logins reais, IDs, perfis dos sensores, próximo
-  disparo por horímetro e comandos para movimentar apenas o motor escolhido.
-  Gestores e técnicos usam logins `nome.sobrenome` e senha `123`; consulte o
+- O resumo após o commit imprime logins reais, IDs, perfis dos sensores e comandos para movimentar apenas o motor escolhido.
+  Gestores, técnicos e operadores usam logins `nome.sobrenome` e senha `123`; consulte o
   resumo para cada empresa. Colisões com contas preservadas recebem sufixo numérico. `admin` novo usa `admin`; senhas existentes não mudam.
 - `--seed` repete dados e valores, mas datas são relativas à execução e IDs podem
   mudar. As configurações globais continuam com duas horas mínimas para tendência.
@@ -50,8 +50,11 @@ as configurações Django atuais (`DJANGO_SETTINGS_MODULE`, padrão `app.setting
 Verifica migrações antes de iniciar; não cria tabelas nem cadastros.
 
 ```bash
-# Conferir sem gravar; --debug mostra cada leitura
+# Conferir sem gravar; --debug mostra cada leitura e % do limite
 python scripts/simulador_realtime.py --dry-run --cycles 3 --debug
+
+# Listar todos os sensores elegíveis e seus limites únicos
+python scripts/simulador_realtime.py --listar
 
 # Operação contínua, restrita à empresa escolhida
 python scripts/simulador_realtime.py --empresa 1 --cenario normal
@@ -59,11 +62,11 @@ python scripts/simulador_realtime.py --empresa 1 --cenario normal
 # Oscilações suaves para acompanhar o gráfico, usando um sensor existente
 python scripts/simulador_realtime.py --sensor 1 --cenario oscilacao --seed 42
 
-# Aumento persistente: ritmo médio de 15% do limite por hora
-python scripts/simulador_realtime.py --sensor 1 --cenario tendencia --seed 42
+# Aumento persistente: ritmo médio configurável (padrão 15% do limite por hora)
+python scripts/simulador_realtime.py --sensor 1 --cenario tendencia --taxa-hora-pct 20 --seed 42
 
-# Demonstração de limites: 5 fases de 60 ciclos cada, com transições graduais
-python scripts/simulador_realtime.py --sensor 1 --cenario escalada --fase-ciclos 60 --cycles 300 --seed 42
+# Demonstração de limite único: 3 fases (normal -> alerta -> recuperação)
+python scripts/simulador_realtime.py --sensor 1 --cenario escalada --fase-ciclos 60 --cycles 180 --seed 42
 
 # Leituras um pouco mais espaçadas, com variação ainda menor por coleta
 python scripts/simulador_realtime.py --sensor 1 --interval-min 5 --interval-max 12 --variacao-max-pct 0.5
@@ -71,35 +74,35 @@ python scripts/simulador_realtime.py --sensor 1 --interval-min 5 --interval-max 
 
 - `--interval-min` / `--interval-max`: cadência aleatória de **3 a 7 segundos** por padrão.
   O tempo de processamento é descontado da espera; não há espera após o último ciclo.
+- `--listar`: imprime todos os sensores elegíveis (ID, equipamento, empresa e limite único) e encerra.
 - `--check`: confere banco, filtros e limites e encerra sem simular; falha se não houver sensor elegível ou se houver limites inválidos.
 - `--cycles`: ciclos a executar; `0` mantém execução contínua. Ctrl+C encerra.
 - `--empresa`, `--equipamento`, `--sensor`: aceitam vários IDs separados por espaços;
   filtros combinados usam interseção. IDs inexistentes/inativos não geram dados.
-- `--cenario`: `normal`, `misto` (padrão), `baixo`, `medio`, `critico`,
+- `--cenario`: `normal`, `misto` (padrão), `alerta` (`critico` como sinônimo),
   `recuperacao`, `escalada`, `tendencia` ou `oscilacao`.
 - `--fase-ciclos`: duração de cada fase da escalada (padrão **60 ciclos**). Repete
-  normal → baixo → médio → crítico → recuperação.
+  normal → alerta → recuperação.
 - `--variacao-max-pct`: mudança máxima entre duas leituras, em percentual do limite do sensor (padrão **1%**, maior que zero e até 5%). Um limite de 100 permite variar até 1 unidade por leitura; um limite de 7 permite até 0,07.
-- `--chance-anomalia`: probabilidade de iniciar um episódio por sensor/ciclo no modo misto (padrão **0.002**, ou 0,2%). O episódio dura de 60 a 120 ciclos adicionais, com aproximação gradual da faixa. Níveis baixos são mais frequentes que médios e críticos; não há um sorteio independente de pico em cada leitura.
+- `--taxa-hora-pct`: ritmo médio de crescimento no cenário `tendencia` em % do limite por hora (padrão **15%**, até 200%).
+- `--chance-anomalia`: probabilidade de iniciar um episódio por sensor/ciclo no modo misto (padrão **0.002**, ou 0,2%). O episódio dura de 40 a 90 ciclos adicionais, com aproximação gradual acima do limite do sensor.
 - `--seed`: sequência reproduzível para o mesmo cadastro, histórico inicial e cenário.
 - `--max-falhas`: encerra após ciclos consecutivos com falha (padrão 5).
 - `--dry-run`: consulta o banco e atualiza memória local, sem leituras ou efeitos persistidos.
 - `--debug`: detalhes por sensor; normalmente exibe somente resumo por ciclo.
 
-Os cenários usam os três percentuais configurados em cada sensor (padrões
-70/85/100), inclusive quando o crítico está abaixo de 100%. Não impõem um limite
-fictício de 100 para configurações inválidas: identificam e ignoram o sensor.
+Os cenários usam o **limite único** (`limite_alerta`) configurado em cada sensor.
+Não impõem um limite fictício para configurações inválidas: identificam e ignoram o sensor.
 No modo normal, cada sensor mantém um alvo por 18 a 36 ciclos, com ruído suave
 proporcional à sua escala. Temperatura e umidade respondem mais lentamente que
 corrente e vibração. O modo `oscilacao` usa um alvo que sobe e desce gradualmente,
 mantendo a faixa normal como referência. Cada sensor tem seu próprio estado.
 
-Os cenários de alerta e recuperação definem **faixas-alvo**, sem obrigar o valor
+Os cenários `alerta` e `recuperacao` definem **faixas-alvo**, sem obrigar o valor
 a saltar imediatamente para elas. Uma leitura inicial alta demora a baixar;
-uma inicial normal demora a alcançar o crítico. Fases muito curtas podem terminar
-antes de alcançar o alvo. O alerta só aparece ao cruzar a faixa com uma leitura
-real; a recuperação exige duas leituras abaixo do limiar baixo.
-Se o limiar baixo for zero, não existe faixa não negativa de recuperação.
+uma inicial normal demora a alcançar o limite. Fases muito curtas podem terminar
+antes de alcançar o alvo. O alerta e a O.S. corretiva disparam quando uma leitura
+real atinge ou ultrapassa o limite único; a recuperação exige duas leituras abaixo do limite.
 
 O cenário `tendencia` gera subida persistente, com ritmo médio de **15% do limite
 por hora** e pequenas variações no ritmo, até o teto de crítico + 15% do limite.

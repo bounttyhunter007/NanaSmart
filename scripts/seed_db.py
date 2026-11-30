@@ -22,7 +22,7 @@ django.setup()
 
 from faker import Faker
 from accounts.models import Empresa, Usuario
-from ativos.models import Equipamento, EquipamentoLocalizacao, PlanoManutencao, TipoEquipamento, CriteriosCriticidade
+from ativos.models import Equipamento, EquipamentoLocalizacao, TipoEquipamento, CriteriosCriticidade
 from ativos.services import aplicar_criticidade, CRITERIOS_SUGERIDOS
 from telemetria.models import Sensor, Telemetria, TrendConfig
 from telemetria.predictive_service import sync_sensor_trend
@@ -136,10 +136,10 @@ SETORES = [
 ]
 
 CONFIG_SENSORES = {
-    'temperatura': ('°C', 35.0, 85.0, 70.0, 85.0, 100.0),
-    'vibracao': ('mm/s RMS', 0.2, 7.0, 65.0, 80.0, 95.0),
-    'pressao': ('bar', 2.0, 12.0, 60.0, 85.0, 98.0),
-    'corrente': ('A', 10.0, 150.0, 75.0, 90.0, 100.0),
+    'temperatura': ('°C', 35.0, 85.0),
+    'vibracao': ('mm/s RMS', 0.2, 7.0),
+    'pressao': ('bar', 2.0, 12.0),
+    'corrente': ('A', 10.0, 150.0),
 }
 
 PROMPT_LABELS = {
@@ -288,9 +288,9 @@ def validar_parametros(num_empresas, equip_por_empresa, dias_historico, funciona
             raise ValueError(f'{nome} deve ser um inteiro maior ou igual a 1.')
     if funcionarios_por_empresa is not None and (
         isinstance(funcionarios_por_empresa, bool) or not isinstance(funcionarios_por_empresa, int)
-        or funcionarios_por_empresa < 2
+        or funcionarios_por_empresa < 3
     ):
-        raise ValueError('Use pelo menos 2 funcionários por empresa: 1 gestor e 1 técnico.')
+        raise ValueError('Use pelo menos 3 funcionários por empresa: 1 gestor, 1 técnico e 1 operador.')
 
 
 def verificar_banco():
@@ -308,7 +308,7 @@ def criar_usuario_demo(empresa, papel, fake, rng):
     return Usuario.objects.create_user(
         username=login, email=email, password='123', empresa=empresa, tipo_usuario=papel,
         first_name=nome.split()[0], last_name=' '.join(nome.split()[1:]),
-        cargo=rng.choice(CARGOS_GESTOR if papel == 'gestor' else CARGOS_TECNICO),
+        cargo=rng.choice({'gestor': CARGOS_GESTOR, 'tecnico': CARGOS_TECNICO, 'operador': ['Operador de Produção', 'Operador de Máquinas']}[papel]),
         telefone=fake.phone_number(),
     )
 
@@ -320,12 +320,12 @@ def criar_ordens_historicas(eq, tecnicos, inicio, fim, rng):
     for indice, idade in enumerate(idades):
         abertura = fim - timedelta(days=idade)
         conclusao = abertura + timedelta(hours=rng.uniform(.5, 1.5))
-        tipo = ['corretiva', 'preventiva', 'corretiva', 'preditiva'][indice]
+        tipo = ['corretiva', 'preditiva', 'corretiva', 'preditiva'][indice]
         texto = SERVICOS_POR_TIPO[eq.tipo]
         ordem = OrdemServico.objects.create(
             equipamento=eq, responsavel=tecnicos[indice % len(tecnicos)],
             titulo=f'{tipo.capitalize()} - {eq.nome}', descricao=texto,
-            tipo_os=tipo, gravidade_condicao='baixa' if tipo == 'corretiva' else 'ausente',
+            tipo_os=tipo, gravidade_condicao='critica' if tipo == 'corretiva' else 'ausente',
             status='concluida', data_abertura=abertura, data_conclusao=conclusao,
         )
         HistoricoManutencao.objects.update_or_create(ordem_servico=ordem, defaults={
@@ -333,17 +333,11 @@ def criar_ordens_historicas(eq, tecnicos, inicio, fim, rng):
             'custo_pecas': Decimal(rng.randrange(15000, 320001)) / 100,
             'custo_mao_de_obra': Decimal(rng.randrange(25000, 180001)) / 100,
         })
-    OrdemServico.objects.create(
-        equipamento=eq, responsavel=tecnicos[0], titulo=f'Inspeção cancelada - {eq.nome}',
-        descricao='Solicitação duplicada, cancelada antes da execução; sem custos.',
-        status='cancelada', data_abertura=fim - timedelta(days=dias * .4),
-        data_conclusao=fim - timedelta(days=dias * .35),
-    )
     if eq.status == 'ativo':
         OrdemServico.objects.create(
             equipamento=eq, titulo=f'Inspeção disponível - {eq.nome}',
             descricao=f'Aguardando atribuição. {SERVICOS_POR_TIPO[eq.tipo]}',
-            status='pendente', data_abertura=fim - timedelta(hours=1),
+            tipo_os='corretiva', status='aberta', data_abertura=fim - timedelta(hours=1),
         )
 
 
@@ -363,8 +357,8 @@ def validar_populacao(empresas, now, equip_por_empresa):
     for empresa in empresas:
         for usuario in empresa.usuarios.all():
             validate_email(usuario.email)
-            if usuario.tipo_usuario == 'tecnico' and not ordens.filter(responsavel=usuario, status='andamento').exists():
-                raise RuntimeError(f'Técnico {usuario.username} sem trabalho em andamento.')
+            if usuario.tipo_usuario == 'tecnico' and not ordens.filter(responsavel=usuario, status='pendente').exists():
+                raise RuntimeError(f'Técnico {usuario.username} sem trabalho pendente atribuído.')
         for eq in empresa.equipamentos.all():
             recentes = ordens.filter(equipamento=eq, status='concluida', data_abertura__gte=now - timedelta(days=7))
             if recentes.count() < 2:
@@ -387,7 +381,7 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
     now = timezone.now()
     inicio = now - timedelta(days=dias_historico)
     for key, texto in GEMINI_DEFAULTS.items():
-        PromptConfig.objects.create(key=key, label=PROMPT_LABELS.get(key, key), original_text=texto, custom_text='')
+        PromptConfig.objects.create(empresa=None, key=key, label=PROMPT_LABELS.get(key, key), original_text=texto, custom_text='')
     TrendConfig.objects.create(sensor=None, periodo_horas=24, num_leituras=50, sensibilidade='media', ativo=True)
     admin, criado = Usuario.objects.get_or_create(username='admin', defaults={
         'email': 'admin@example.com', 'tipo_usuario': 'admin', 'is_staff': True, 'is_superuser': True,
@@ -409,18 +403,19 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
             empresa=empresa, nome=nome, criticidade_padrao=classe, descricao_criterios=justificativa,
         ) for nome, (classe, justificativa) in CRITICIDADE_TIPOS.items()}
         gestor = criar_usuario_demo(empresa, 'gestor', fake, rng)
+        operador = criar_usuario_demo(empresa, 'operador', fake, rng)
         CriteriosCriticidade.objects.create(
             empresa=empresa, revisao=1, **CRITERIOS_SUGERIDOS,
             representante_manutencao=gestor.get_full_name(),
             data_validacao=timezone.localdate(inicio) - timedelta(days=1),
         )
-        total_tecnicos = funcionarios_por_empresa - 1 if funcionarios_por_empresa is not None else 3
+        total_tecnicos = funcionarios_por_empresa - 2 if funcionarios_por_empresa is not None else 3
         tecnicos = [criar_usuario_demo(empresa, 'tecnico', fake, rng)
                     for i in range(1, total_tecnicos + 1)]
         itens, ativos = [], []
         for indice in range(equip_por_empresa):
             tipo, sensores_tipo, modelo, descricao = TIPOS_EQUIP[indice % len(TIPOS_EQUIP)]
-            status = ['ativo', 'ativo', 'ativo', 'manutencao', 'inativo'][indice % 5]
+            status = ['ativo', 'ativo', 'ativo', 'ativo', 'inativo'][indice % 5]
             # A instalação precede o histórico inteiro, sem strings relativas ambíguas do Faker.
             instalacao = timezone.localdate(inicio) - timedelta(days=rng.randint(180, 720))
             eq = Equipamento.objects.create(
@@ -434,15 +429,11 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                 classe, justificativa = 'C', 'Unidade de reserva com redundância disponível e baixo impacto de parada.'
             aplicar_criticidade(eq, classe, justificativa, usuario=gestor, origem='individual' if classe == 'C' else 'tipo')
             EquipamentoLocalizacao.objects.create(equipamento=eq, setor=SETORES[indice % len(SETORES)])
-            plano = PlanoManutencao.objects.create(
-                equipamento=eq, nome_servico='Inspeção periódica', descricao=SERVICOS_POR_TIPO[tipo],
-                intervalo_horas=250, prioridade='media', ativo=True,
-            )
             if status == 'ativo':
                 ativos.append(eq)
             sensores_roteiro = []
             for s_tipo in sensores_tipo:
-                unidade, minimo, limite, baixo, medio, critico = CONFIG_SENSORES[s_tipo]
+                unidade, minimo, limite = CONFIG_SENSORES[s_tipo]
                 perfil = 'estavel'
                 if indice == 1 and s_tipo == 'temperatura':
                     perfil = 'preditiva'
@@ -450,8 +441,7 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                     perfil = {'pressao': 'ativo', 'vibracao': 'recuperado', 'temperatura': 'recorrencia'}[s_tipo]
                 sensor = Sensor.objects.create(
                     equipamento=eq, nome=f'Sensor de {s_tipo.capitalize()}', tipo=s_tipo, unidade_medida=unidade,
-                    limite_alerta=limite, limite_alerta_baixo_pct=baixo, limite_alerta_medio_pct=medio,
-                    limite_alerta_critico_pct=critico, ativo=status != 'inativo',
+                    limite_alerta=limite, ativo=status != 'inativo',
                     descricao=f'Monitoramento contínuo de {dict(Sensor.TIPO_SENSOR_CHOICES)[s_tipo].lower()} do equipamento.',
                 )
                 fim = now - timedelta(hours=min(24, dias_historico * 12)) if status == 'inativo' else now
@@ -468,27 +458,24 @@ def _popular(num_empresas, equip_por_empresa, dias_historico, funcionarios_por_e
                     sync_sensor_trend(sensor.pk)
                 sensores_roteiro.append({'id': sensor.pk, 'tipo': s_tipo, 'perfil': perfil})
             criar_ordens_historicas(eq, tecnicos, inicio, now, rng)
-            if status == 'manutencao':
-                OrdemServico.objects.create(
-                    equipamento=eq, responsavel=tecnicos[0], status='andamento',
-                    titulo=f'Manutenção em execução - {eq.nome}',
-                    descricao=f'Equipamento parado para serviço. {SERVICOS_POR_TIPO[tipo]}',
-                    data_abertura=now - timedelta(hours=2),
-                )
             itens.append({'id': eq.pk, 'nome': eq.nome, 'status': status, 'sensores': sensores_roteiro,
-                         'plano_id': plano.pk, 'horimetro': eq.horimetro,
-                         'proximo_disparo': plano.horimetro_ultima_os + plano.intervalo_horas})
+                         'horimetro': eq.horimetro})
             log_progresso(f'Empresa {numero}: ativos e histórico', indice + 1, equip_por_empresa)
         for indice, tecnico in enumerate(tecnicos):
             eq = ativos[indice % len(ativos)]
-            for status in ['pendente', 'andamento']:
-                OrdemServico.objects.create(
-                    equipamento=eq, responsavel=tecnico, status=status,
-                    titulo=f'Inspeção {status} - {eq.nome}',
-                    descricao=f'Trabalho atribuído a {tecnico.get_full_name()}. {SERVICOS_POR_TIPO[eq.tipo]}',
-                    data_abertura=now - timedelta(minutes=30 if status == 'pendente' else 60),
-                )
-        roteiro.append({'id': empresa.pk, 'nome': empresa.nome, 'gestor': gestor.username,
+            OrdemServico.objects.create(
+                equipamento=eq, responsavel=tecnico, status='pendente',
+                titulo=f'Inspeção pendente - {eq.nome}',
+                descricao=f'Trabalho atribuído a {tecnico.get_full_name()}. {SERVICOS_POR_TIPO[eq.tipo]}',
+                data_abertura=now - timedelta(minutes=30),
+            )
+            OrdemServico.objects.create(
+                equipamento=eq, responsavel=None, status='aberta',
+                titulo=f'Ocorrência aberta - {eq.nome}',
+                descricao=f'Aguardando atribuição na fila da planta. {SERVICOS_POR_TIPO[eq.tipo]}',
+                data_abertura=now - timedelta(minutes=45),
+            )
+        roteiro.append({'id': empresa.pk, 'nome': empresa.nome, 'gestor': gestor.username, 'operador': operador.username,
                         'tecnicos': [t.username for t in tecnicos], 'equipamentos': itens})
     validar_populacao(empresas, now, equip_por_empresa)
     return {'admin': admin.username, 'admin_criado': criado, 'empresas': roteiro, 'seed': rng_seed}
@@ -513,7 +500,7 @@ def run_seed(num_empresas=2, equip_por_empresa=10, dias_historico=120, clean_onl
         Usuario.objects.filter(is_superuser=True).update(tipo_usuario='admin')
         print('[CLEAN] Substituindo dados de demonstração...')
         for model in [Alerta, HistoricoManutencao, OrdemServico, Telemetria, TrendConfig, Sensor,
-                      PlanoManutencao, EquipamentoLocalizacao, Equipamento, TipoEquipamento, PromptConfig, Empresa]:
+                      EquipamentoLocalizacao, Equipamento, TipoEquipamento, PromptConfig, Empresa]:
             model.objects.all().delete()
         Usuario.objects.exclude(preservados).delete()
         _usernames_usados.clear()
@@ -527,14 +514,12 @@ def run_seed(num_empresas=2, equip_por_empresa=10, dias_historico=120, clean_onl
     print(f'Administrador: {resultado["admin"]} | senha: {"admin" if resultado["admin_criado"] else "preservada (não redefinida)"}')
     for empresa in resultado['empresas']:
         print(f'\nEmpresa {empresa["id"]}: {empresa["nome"]}')
-        print(f'  Gestor: {empresa["gestor"]} | Técnicos: {", ".join(empresa["tecnicos"])} | senha: 123')
+        print(f'  Gestor: {empresa["gestor"]} | Operador: {empresa["operador"]} | Técnicos: {", ".join(empresa["tecnicos"])} | senha: 123')
         for eq in empresa['equipamentos']:
             print(f'  Equipamento {eq["id"]}: {eq["nome"]} | {eq["status"]}')
             for sensor in eq['sensores']:
                 print(f'    Sensor {sensor["id"]}: {sensor["tipo"]} | {sensor["perfil"]}')
         eq = empresa['equipamentos'][0]
-        print(f'  Horímetro: equipamento {eq["id"]}, plano {eq["plano_id"]}: '
-              f'{eq["horimetro"]:g} h -> disparo em {eq["proximo_disparo"]:g} h')
         print(f'  Ao vivo: python scripts/simulador_realtime.py --equipamento {eq["id"]} --cenario oscilacao --seed {rng_seed}')
     print(f'\nTelemetria: {Telemetria.objects.count()} | OS: {OrdemServico.objects.count()} | Alertas: {Alerta.objects.count()}')
     return resultado
@@ -544,7 +529,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--empresas', type=int, default=2)
     parser.add_argument('--equipamentos', type=int, default=10, help='Por empresa; mínimo 3 para cobertura completa')
-    parser.add_argument('--funcionarios', type=int, default=None, help='Total por empresa; padrão 4 (1 gestor e 3 técnicos)')
+    parser.add_argument('--funcionarios', type=int, default=None, help='Total por empresa; padrão 5 (1 gestor, 3 técnicos e 1 operador); mínimo 3')
     parser.add_argument('--days', type=int, default=120, help='Dias de histórico')
     parser.add_argument('--seed', type=int, default=42, help='Semente reproduzível de dados sintéticos')
     parser.add_argument('--clean-only', action='store_true', help='Apaga dados e preserva contas administrativas')

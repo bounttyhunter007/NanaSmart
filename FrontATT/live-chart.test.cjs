@@ -125,7 +125,8 @@ test('zero, negative and constant values are valid; invalid readings and duplica
   assert.ok(plot.points.every(p => Number.isFinite(p.y)));
   assert.ok(plot.limits.every(t => t.y > 42 && t.y < 230));
   assert.equal(api.thresholds({ ...sensor, limite_alerta: 0 }).length, 0);
-  assert.equal(api.thresholds({ ...sensor, limite_alerta_baixo_pct: 0 })[0].value, 0);
+  assert.equal(api.thresholds(sensor).length, 1);
+  assert.equal(api.thresholds(sensor)[0].value, 100);
 });
 
 test('fixed window ends at last reading, snapshots pages and warns at 1000 measurements', async () => {
@@ -172,7 +173,7 @@ test('animated updates finish with all new points and synchronized axes and limi
   assert.equal(plot.points.length,4);
   assert.equal(plot.domain.to,Date.parse(stamp(6)));
   assert.ok(plot.domain.max>120);
-  assert.ok(plot.points[3].y < plot.limits[2].y);
+  assert.ok(plot.points[3].y < plot.limits[0].y);
   assert.equal(frames.size,0);
   f.unmount();
 });
@@ -261,12 +262,12 @@ test('scale recovers gradually after an obsolete high peak leaves the live windo
   assert.ok(envelope.max<120); assert.ok(envelope.max>100);
 });
 
-test('sample uses sensor-specific alarm thresholds independently of forecast', () => {
+test('sample uses sensor single alarm threshold independently of forecast', () => {
   const {api}=fixture(() => ({}));
   const rows=[reading(1,0,40),reading(2,10,40),reading(3,20,40)];
-  const sample=api.sampleComponent.setup({readings:rows,sensor:{...sensor,limite_alerta_baixo_pct:60,limite_alerta_medio_pct:75,limite_alerta_critico_pct:90},
+  const sample=api.sampleComponent.setup({readings:rows,sensor,
     analysis:{analysis_enabled:true,insufficient_data:true}});
-  assert.deepEqual(Array.from(sample.limits.value,t=>t.value),[60,75,90]);
+  assert.deepEqual(Array.from(sample.limits.value,t=>t.value),[100]);
   assert.equal(sample.plot.value.limits.length,1); assert.equal(sample.plot.value.limits[0].value,100);
   assert.equal(sample.plot.value.projection.kind,'stable');
   assert.equal(sample.plot.value.projection.reachesLimit,false);
@@ -546,14 +547,13 @@ test('live window excludes old seed history and slides as readings arrive', asyn
   f.unmount();
 });
 
-test('focus scale keeps small changes near a limit readable and labels distant thresholds separately', () => {
+test('focus scale keeps small changes near a limit readable and labels distant limit separately', () => {
   const {api}=fixture(()=>({}));
   const rows=[reading(1,0,70),reading(2,5,70.01),reading(3,10,70.03)];
   const focused=api.chart(rows,sensor,null,'auto',null,false,[],null,{focus:true});
   assert.ok(focused.domain.max-focused.domain.min<.3);
   assert.ok(Math.abs(focused.points[0].y-focused.points[2].y)>20);
-  assert.equal(focused.limits.find(t=>t.name==='Baixo').visible,true);
-  assert.deepEqual(Array.from(focused.offscaleLimits,t=>t.name),['Médio','Crítico']);
+  assert.deepEqual(Array.from(focused.offscaleLimits,t=>t.name),['Limite']);
   assert.ok(focused.offscaleLimits.every(t=>t.position==='acima'));
   const full=api.chart(rows,sensor);
   assert.ok(full.limits.every(t=>t.visible)); assert.ok(full.domain.max>100);

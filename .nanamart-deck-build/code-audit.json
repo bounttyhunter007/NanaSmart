@@ -1,0 +1,658 @@
+{
+  "builder": [
+    {
+      "file": "gemini_api/prompt_director.py",
+      "ranges": [
+        [
+          7,
+          9
+        ],
+        [
+          16,
+          18
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "7",
+          "highlight": false,
+          "text": "builder.reset()"
+        },
+        {
+          "mark": "8",
+          "highlight": true,
+          "text": "builder.com_contexto(context_str)"
+        },
+        {
+          "mark": "9",
+          "highlight": false,
+          "text": "builder.com_alertas(context.get('alert_summary', []))"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "16",
+          "highlight": false,
+          "text": "builder.com_telemetria(context.get('telemetry', []))"
+        },
+        {
+          "mark": "17",
+          "highlight": true,
+          "text": "builder.com_pergunta(message)"
+        },
+        {
+          "mark": "18",
+          "highlight": true,
+          "text": "return builder.build()"
+        }
+      ]
+    },
+    {
+      "file": "gemini_api/prompt_builder_pattern.py",
+      "ranges": [
+        [
+          98,
+          100
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "98",
+          "highlight": false,
+          "text": "def build(self) -> Prompt:"
+        },
+        {
+          "mark": "99",
+          "highlight": true,
+          "text": "    resultado = \"\\n\".join(self._blocos)"
+        },
+        {
+          "mark": "100",
+          "highlight": true,
+          "text": "    return Prompt(resultado)"
+        }
+      ]
+    }
+  ],
+  "factory": [
+    {
+      "file": "exportacao/utils/creators.py",
+      "ranges": [
+        [
+          9,
+          9
+        ],
+        [
+          12,
+          13
+        ],
+        [
+          28,
+          30
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "9",
+          "highlight": false,
+          "text": "class CriadorExportador(ABC):"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "12",
+          "highlight": false,
+          "text": "    @abstractmethod"
+        },
+        {
+          "mark": "13",
+          "highlight": true,
+          "text": "    def criar_exportador(self) -> Exportador:"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "28",
+          "highlight": false,
+          "text": "class CriadorExportadorPDF(CriadorExportador):"
+        },
+        {
+          "mark": "29",
+          "highlight": true,
+          "text": "    def criar_exportador(self) -> ExportadorPDF:"
+        },
+        {
+          "mark": "30",
+          "highlight": true,
+          "text": "        return ExportadorPDF()"
+        }
+      ]
+    },
+    {
+      "file": "exportacao/views.py",
+      "ranges": [
+        [
+          50,
+          51
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "50",
+          "highlight": true,
+          "text": "exportador = ExportadorFactory.criar(formato)"
+        },
+        {
+          "mark": "51",
+          "highlight": true,
+          "text": "return exportador.exportar(nome, titulo, colunas, linhas)"
+        }
+      ]
+    }
+  ],
+  "adapter": [
+    {
+      "file": "gemini_api/adapters.py",
+      "ranges": [
+        [
+          73,
+          78
+        ],
+        [
+          87,
+          92
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "73",
+          "highlight": false,
+          "text": "contents.append("
+        },
+        {
+          "mark": "74",
+          "highlight": true,
+          "text": "    types.Content("
+        },
+        {
+          "mark": "75",
+          "highlight": false,
+          "text": "        role=\"user\","
+        },
+        {
+          "mark": "76",
+          "highlight": true,
+          "text": "        parts=[types.Part.from_text(text=user_prompt)],"
+        },
+        {
+          "mark": "77",
+          "highlight": false,
+          "text": "    )"
+        },
+        {
+          "mark": "78",
+          "highlight": false,
+          "text": ")"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "87",
+          "highlight": true,
+          "text": "        response = client.models.generate_content("
+        },
+        {
+          "mark": "88",
+          "highlight": false,
+          "text": "            model=model_name,"
+        },
+        {
+          "mark": "89",
+          "highlight": false,
+          "text": "            contents=contents,"
+        },
+        {
+          "mark": "90",
+          "highlight": false,
+          "text": "            config=config,"
+        },
+        {
+          "mark": "91",
+          "highlight": false,
+          "text": "        )"
+        },
+        {
+          "mark": "92",
+          "highlight": true,
+          "text": "        return response.text, model_name"
+        }
+      ]
+    }
+  ],
+  "observer": [
+    {
+      "file": "telemetria/signals.py",
+      "ranges": [
+        [
+          9,
+          14
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "9",
+          "highlight": true,
+          "text": "@receiver(post_save, sender=Telemetria)"
+        },
+        {
+          "mark": "10",
+          "highlight": false,
+          "text": "def checar_limites_telemetria(sender, instance, created, raw=False, **kwargs):"
+        },
+        {
+          "mark": "11",
+          "highlight": true,
+          "text": "    if raw or not created or not instance.sensor.ativo:"
+        },
+        {
+          "mark": "12",
+          "highlight": false,
+          "text": "        return"
+        },
+        {
+          "mark": "13",
+          "highlight": true,
+          "text": "    sync_sensor_trend(instance.sensor_id)"
+        },
+        {
+          "mark": "14",
+          "highlight": true,
+          "text": "    sync_limit_reading(instance)"
+        }
+      ]
+    }
+  ],
+  "singleton": [
+    {
+      "file": "manutencao/views.py",
+      "ranges": [
+        [
+          20,
+          20
+        ],
+        [
+          23,
+          23
+        ],
+        [
+          76,
+          77
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "20",
+          "highlight": false,
+          "text": "import logging"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "23",
+          "highlight": true,
+          "text": "logger = logging.getLogger(__name__)"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "76",
+          "highlight": false,
+          "text": "        except Exception:"
+        },
+        {
+          "mark": "77",
+          "highlight": true,
+          "text": "            logger.exception('Falha na análise por IA da OS %s', order.pk)"
+        }
+      ]
+    }
+  ],
+  "composite": [
+    {
+      "file": "manutencao/visibility.py",
+      "ranges": [
+        [
+          13,
+          18
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "13",
+          "highlight": false,
+          "text": "if not user.empresa_id:"
+        },
+        {
+          "mark": "14",
+          "highlight": false,
+          "text": "    return qs.none()"
+        },
+        {
+          "mark": "15",
+          "highlight": true,
+          "text": "qs = qs.filter(equipamento__empresa_id=user.empresa_id)"
+        },
+        {
+          "mark": "16",
+          "highlight": false,
+          "text": "if user.tipo_usuario == 'tecnico':"
+        },
+        {
+          "mark": "17",
+          "highlight": true,
+          "text": "    qs = qs.filter(Q(responsavel=user) | Q(responsavel__isnull=True))"
+        },
+        {
+          "mark": "18",
+          "highlight": false,
+          "text": "return qs"
+        }
+      ]
+    }
+  ],
+  "iterator": [
+    {
+      "file": "telemetria/trend_analysis.py",
+      "ranges": [
+        [
+          45,
+          51
+        ],
+        [
+          69,
+          70
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "45",
+          "highlight": true,
+          "text": "for row in rows.iterator(chunk_size=500):"
+        },
+        {
+          "mark": "46",
+          "highlight": true,
+          "text": "    stamp, value = row['timestamp'], row['valor']"
+        },
+        {
+          "mark": "47",
+          "highlight": false,
+          "text": "    if value is None or not math.isfinite(value) or stamp == previous_stamp:"
+        },
+        {
+          "mark": "48",
+          "highlight": false,
+          "text": "        continue"
+        },
+        {
+          "mark": "49",
+          "highlight": false,
+          "text": "    if latest is None:"
+        },
+        {
+          "mark": "50",
+          "highlight": false,
+          "text": "        latest = stamp"
+        },
+        {
+          "mark": "51",
+          "highlight": false,
+          "text": "    seconds = (latest - stamp).total_seconds()"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "69",
+          "highlight": true,
+          "text": "    if len(recent) == maximum and seconds >= duration_seconds:"
+        },
+        {
+          "mark": "70",
+          "highlight": true,
+          "text": "        break"
+        }
+      ]
+    }
+  ],
+  "facade": [
+    {
+      "file": "gemini_api/facades.py",
+      "ranges": [
+        [
+          7,
+          11
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "7",
+          "highlight": false,
+          "text": "def build_context(self, user, *, include_financial_summary=False):"
+        },
+        {
+          "mark": "8",
+          "highlight": true,
+          "text": "    context = build_base_context(user)"
+        },
+        {
+          "mark": "9",
+          "highlight": false,
+          "text": "    if include_financial_summary:"
+        },
+        {
+          "mark": "10",
+          "highlight": true,
+          "text": "        context[\"financial_summary\"] = get_financial_summary(user)"
+        },
+        {
+          "mark": "11",
+          "highlight": true,
+          "text": "    return context"
+        }
+      ]
+    },
+    {
+      "file": "gemini_api/views.py",
+      "ranges": [
+        [
+          233,
+          237
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "233",
+          "highlight": false,
+          "text": "def build_context(self, user):"
+        },
+        {
+          "mark": "234",
+          "highlight": true,
+          "text": "    return self.context_facade_class().build_context("
+        },
+        {
+          "mark": "235",
+          "highlight": false,
+          "text": "        user,"
+        },
+        {
+          "mark": "236",
+          "highlight": true,
+          "text": "        include_financial_summary=self.requires_financial_summary,"
+        },
+        {
+          "mark": "237",
+          "highlight": false,
+          "text": "    )"
+        }
+      ]
+    }
+  ],
+  "strategy": [
+    {
+      "file": "accounts/permissions.py",
+      "ranges": [
+        [
+          62,
+          64
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "62",
+          "highlight": false,
+          "text": "def has_permission(self, request, view):"
+        },
+        {
+          "mark": "63",
+          "highlight": true,
+          "text": "    policy = PermissionPolicyFactory.create('gestor_or_readonly')"
+        },
+        {
+          "mark": "64",
+          "highlight": true,
+          "text": "    return policy.can_access(request.user, request.method)"
+        }
+      ]
+    },
+    {
+      "file": "accounts/permission_policies.py",
+      "ranges": [
+        [
+          31,
+          35
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "31",
+          "highlight": true,
+          "text": "if user.tipo_usuario not in ('admin', 'gestor', 'tecnico'):"
+        },
+        {
+          "mark": "32",
+          "highlight": false,
+          "text": "    return False"
+        },
+        {
+          "mark": "33",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "34",
+          "highlight": true,
+          "text": "if method in ['GET', 'HEAD', 'OPTIONS']:"
+        },
+        {
+          "mark": "35",
+          "highlight": false,
+          "text": "    return True"
+        }
+      ]
+    }
+  ],
+  "template": [
+    {
+      "file": "gemini_api/views.py",
+      "ranges": [
+        [
+          253,
+          253
+        ],
+        [
+          256,
+          256
+        ],
+        [
+          259,
+          260
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "253",
+          "highlight": true,
+          "text": "context = self.build_context(user)"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "256",
+          "highlight": true,
+          "text": "user_prompt = self.get_prompt(user, context, message)"
+        },
+        {
+          "mark": "⋯",
+          "highlight": false,
+          "text": ""
+        },
+        {
+          "mark": "259",
+          "highlight": true,
+          "text": "    response_text, model_used = self.run_gemini(system_instruction, user_prompt, history)"
+        },
+        {
+          "mark": "260",
+          "highlight": false,
+          "text": "    return Response({\"response\": response_text, \"model_used\": model_used})"
+        }
+      ]
+    },
+    {
+      "file": "gemini_api/views.py",
+      "ranges": [
+        [
+          319,
+          320
+        ]
+      ],
+      "flat": [
+        {
+          "mark": "319",
+          "highlight": true,
+          "text": "def get_prompt(self, user, context, message):"
+        },
+        {
+          "mark": "320",
+          "highlight": true,
+          "text": "    return build_finance_prompt(user, context, message)"
+        }
+      ]
+    }
+  ]
+}

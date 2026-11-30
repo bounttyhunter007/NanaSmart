@@ -24,29 +24,28 @@ class SimulatorTests(TransactionTestCase):
         empresa = Empresa.objects.create(nome='Simulação', cnpj='SIM', email='sim@example.com')
         self.equipamento = Equipamento.objects.create(empresa=empresa, nome='Motor', numero_serie='SIM')
         self.sensor = Sensor.objects.create(equipamento=self.equipamento, nome='Temperatura',
-            tipo='temperatura', unidade_medida='C', limite_alerta=10,
-            limite_alerta_baixo_pct=40, limite_alerta_medio_pct=60, limite_alerta_critico_pct=80)
+            tipo='temperatura', unidade_medida='C', limite_alerta=10)
 
-    def test_cenarios_respeitam_percentuais_personalizados(self):
-        for fase, minimo, maximo in [('normal', 0, 4), ('baixo', 4, 6),
-                                     ('medio', 6, 8), ('critico', 8, 10), ('recuperacao', 0, 4)]:
+    def test_cenarios_respeitam_faixa_do_limite_unico(self):
+        for fase, minimo, maximo in [('normal', 4.5, 7.8), ('oscilacao', 4.5, 8.0),
+                                     ('recuperacao', 5.0, 7.5), ('alerta', 10.2, 11.5), ('critico', 10.2, 11.5)]:
             valor, *_ = sim.gerar_valor_sensor(self.sensor, (minimo + maximo) / 2, random.Random(7), fase)
             self.assertGreaterEqual(valor, minimo)
-            self.assertLess(valor, maximo)
+            self.assertLessEqual(valor, maximo)
 
-    def test_fluxo_real_escala_e_recupera_alerta(self):
-        memoria = {self.sensor.pk: 3.0}
+    def test_fluxo_real_dispara_e_recupera_alerta(self):
+        memoria = {self.sensor.pk: 6.0}
         dinamica = {}
         rng = random.Random(1)
         with patch('telemetria.signals.sync_sensor_trend'):
-            for fase in ['baixo', 'medio', 'critico', 'recuperacao']:
-                for _ in range(80):
+            for fase in ['alerta', 'recuperacao']:
+                for _ in range(90):
                     resumo = sim.rodar_ciclo([self.sensor], memoria, rng=rng, cenario=fase, memoria_dinamica=dinamica)
                     self.assertEqual(resumo['gravadas'], 1)
         alerta = Alerta.objects.get(sensor=self.sensor, origem='limite')
         self.assertEqual(alerta.nivel, 'critico')
         self.assertEqual(alerta.status, 'resolvido')
-        self.assertEqual(Telemetria.objects.count(), 320)
+        self.assertEqual(Telemetria.objects.count(), 180)
         self.assertEqual(OrdemServico.objects.count(), 1)
 
     def test_dry_run_nao_grava_nem_dispara_sinais(self):
@@ -87,7 +86,7 @@ class SimulatorTests(TransactionTestCase):
     def test_filtros_e_mudanca_de_status(self):
         self.assertEqual(list(sim.obter_sensores_ativos(empresa_ids=[self.equipamento.empresa_id])), [self.sensor])
         self.assertFalse(sim.obter_sensores_ativos(sensor_ids=[self.sensor.pk + 100]).exists())
-        self.equipamento.status = 'manutencao'
+        self.equipamento.status = 'inativo'
         self.equipamento.save()
         resumo = sim.rodar_ciclo([self.sensor], {self.sensor.pk: 3})
         self.assertEqual(resumo['ignoradas'], 1)
@@ -172,12 +171,12 @@ class SimulatorTests(TransactionTestCase):
 
     def test_evento_misto_persiste_em_vez_de_virar_pico_isolado(self):
         rng = random.Random(5)
-        estado, valor, fases = {}, 3, []
+        estado, valor, fases = {}, 6, []
         for index in range(25):
             valor, *_ = sim.gerar_valor_sensor(self.sensor, valor, rng, 'misto',
                                               chance_anomalia=1 if index == 0 else 0, estado=estado)
             fases.append(estado['fase'])
-        self.assertIn(fases[0], ['baixo', 'medio', 'critico'])
+        self.assertEqual(fases[0], 'alerta')
         self.assertEqual(len(set(fases)), 1)
         anterior = valor
         for _ in range(150):
@@ -187,7 +186,7 @@ class SimulatorTests(TransactionTestCase):
 
     def test_limite_de_variacao_e_preservado_mesmo_com_historico_fora_da_faixa(self):
         for anterior in [-10, 0, 3, 100]:
-            for fase in ['normal', 'baixo', 'medio', 'critico', 'recuperacao', 'tendencia', 'oscilacao']:
+            for fase in ['normal', 'alerta', 'critico', 'recuperacao', 'tendencia', 'oscilacao']:
                 with self.subTest(anterior=anterior, fase=fase):
                     valor, *_ = sim.gerar_valor_sensor(self.sensor, anterior, random.Random(8), fase,
                                                       variacao_max_pct=.5)
@@ -206,9 +205,6 @@ class SimulatorTests(TransactionTestCase):
 
     def test_oscilacao_tem_subidas_e_quedas_suaves_em_escala_pequena(self):
         self.sensor.limite_alerta = .01
-        self.sensor.limite_alerta_baixo_pct = 70
-        self.sensor.limite_alerta_medio_pct = 85
-        self.sensor.limite_alerta_critico_pct = 100
         rng, estado, valor, valores = random.Random(42), {}, .0055, []
         for _ in range(200):
             novo, *_ = sim.gerar_valor_sensor(self.sensor, valor, rng, 'oscilacao', estado=estado)
@@ -217,8 +213,22 @@ class SimulatorTests(TransactionTestCase):
             valor = novo
         self.assertTrue(any(b > a for a, b in zip(valores, valores[1:])))
         self.assertTrue(any(b < a for a, b in zip(valores, valores[1:])))
-        self.assertTrue(all(0 < valor < .007 for valor in valores))
+        self.assertTrue(all(0 < v < .01 for v in valores))
         self.assertGreater(len(set(valores)), 150)
+
+    def test_listar_e_taxa_hora_personalizada(self):
+        saida = BytesIO()
+        wrapper = TextIOWrapper(saida, encoding='utf-8')
+        args = sim.parse_args(['--listar'])
+        with patch.object(sim, 'verificar_banco'), redirect_stdout(wrapper):
+            self.assertEqual(sim.run_simulator(args), 0)
+        wrapper.flush()
+        texto = saida.getvalue().decode('utf-8')
+        self.assertIn('Temperatura', texto)
+        self.assertIn('10', texto)
+        wrapper.close()
+        v1, *_ = sim.gerar_valor_sensor(self.sensor, 5.0, random.Random(1), 'tendencia', delta_segundos=60, taxa_hora_pct=60.0)
+        self.assertGreater(v1, 5.08)
 
     def test_ritmo_da_tendencia_acompanha_tempo_e_nao_quantidade_de_leituras(self):
         resultados = []

@@ -10,13 +10,14 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from accounts.permissions import IsGestor
 from .serializers import AjustePrioridadeSerializer, RestaurarPrioridadeSerializer, HistoricoPrioridadeOSSerializer
-from .serializers import OrdemServicoSerializer, HistoricoManutencaoSerializer
+from .serializers import OrdemServicoSerializer, HistoricoManutencaoSerializer, OrdemServicoOperadorSerializer
 from .permissions import IsOwnerOrGestorOrUnassigned
 from accounts.permissions import IsAuthenticatedNoDeleteForTecnico
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from gemini_api.serializers import GeminiResponseSerializer
+from gemini_api.serializers import OrderAnalysisResponseSerializer
 import logging
 
 
@@ -43,17 +44,32 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsOwnerOrGestorOrUnassigned]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_class = OrdemServicoFilter
-    search_fields = ['titulo', 'descricao']
+    search_fields = [
+        'titulo', 'descricao',
+        'equipamento__nome', 'equipamento__localizacao__setor',
+        'sensor_origem__nome', 'alerta_origem__sensor__nome',
+        'responsavel__username', 'responsavel__first_name', 'responsavel__last_name',
+    ]
+
+    def get_serializer_class(self):
+        if getattr(getattr(self.request, 'user', None), 'tipo_usuario', None) == 'operador':
+            return OrdemServicoOperadorSerializer
+        return super().get_serializer_class()
 
     @extend_schema(request=None, responses={
-        200: GeminiResponseSerializer,
+        200: OrderAnalysisResponseSerializer,
         502: OpenApiResponse(description='Falha no provedor ou resposta vazia.'),
         503: OpenApiResponse(description='IA indisponível ou não configurada.'),
     })
     @action(detail=True, methods=['post'], url_path='analise-ia')
     def analise_ia(self, request, pk=None):
         from gemini_api.cliente import generate_content, is_gemini_available
-        from gemini_api.order_analysis import build_order_analysis_prompts
+        from gemini_api.order_analysis import (
+            OS_ANALYSIS_JSON_SCHEMA,
+            OS_ANALYSIS_SCHEMA_VERSION,
+            build_order_analysis_prompts,
+            parse_order_analysis_response,
+        )
 
         # Authorize the selected OS before building context or calling the provider.
         order = self.get_object()
@@ -64,7 +80,11 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         system, context = build_order_analysis_prompts(order, self.get_queryset())
         try:
             text, model = generate_content(
-                system_instruction=system, user_prompt=context, temperature=0.35,
+                system_instruction=system,
+                user_prompt=context,
+                temperature=0.35,
+                response_mime_type='application/json',
+                response_schema=OS_ANALYSIS_JSON_SCHEMA,
             )
             if not isinstance(text, str) or not text.strip():
                 raise ValueError('Gemini retornou uma análise vazia.')
@@ -73,7 +93,12 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
             return Response(
                 {'detail': 'Não foi possível gerar a análise. Tente novamente.'}, status=502,
             )
-        response = Response({'response': text.strip(), 'model_used': model})
+        analysis, formatted_text = parse_order_analysis_response(text)
+        payload = {'response': formatted_text, 'model_used': model}
+        if analysis is not None:
+            payload['analysis'] = analysis
+            payload['schema_version'] = OS_ANALYSIS_SCHEMA_VERSION
+        response = Response(payload)
         response['Cache-Control'] = 'no-store'
         return response
 
@@ -84,6 +109,25 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         response = self.get_paginated_response(self.get_serializer(page, many=True).data)
         response.data['a_definir'] = qs.filter(prioridade__isnull=True).count()
         response.data['total_escopo'] = visible.count()
+        base_fila = visible
+        empresa_param = request.query_params.get('equipamento__empresa') or request.query_params.get('empresa')
+        if empresa_param and str(empresa_param).isdigit():
+            base_fila = base_fila.filter(equipamento__empresa_id=int(empresa_param))
+        abertas_visiveis = base_fila.filter(status__in=['aberta', 'pendente'])
+        response.data['resumo_fila'] = {
+            'em_aberto': abertas_visiveis.count(),
+            'abertas': abertas_visiveis.filter(status='aberta').count(),
+            'pendentes': abertas_visiveis.filter(status='pendente').count(),
+            'sem_responsavel': abertas_visiveis.filter(responsavel__isnull=True).count(),
+            'minhas': abertas_visiveis.filter(responsavel=request.user).count(),
+            'risco_seguranca': abertas_visiveis.filter(risco_seguranca=True).count(),
+            'preditivas': abertas_visiveis.filter(tipo_os='preditiva').count(),
+            'prioridade_a': abertas_visiveis.filter(prioridade='A').count(),
+            'limite': abertas_visiveis.filter(
+                Q(alerta_origem__origem='limite') | Q(alertas_relacionados__origem='limite')
+            ).distinct().count(),
+            'a_definir': abertas_visiveis.filter(prioridade__isnull=True).count(),
+        }
         return response
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated, IsGestor], serializer_class=AjustePrioridadeSerializer)
@@ -114,7 +158,9 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         validated = serializer.validated_data
         status = validated.get('status')
         responsavel = validated.get('responsavel')
-        if status == 'concluida' and responsavel is None:
+        if status == 'aberta' and not responsavel:
+            serializer.save(responsavel=None)
+        elif status in ('pendente', 'concluida') and responsavel is None:
             serializer.save(responsavel=self.request.user)
         else:
             serializer.save()
@@ -127,7 +173,9 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
         validated = serializer.validated_data
         status = validated.get('status', serializer.instance.status)
         responsavel = validated.get('responsavel', serializer.instance.responsavel)
-        if status == 'concluida' and responsavel is None:
+        if validated.get('status') == 'aberta' and validated.get('responsavel') is None:
+            serializer.save(responsavel=None)
+        elif status in ('pendente', 'concluida') and responsavel is None:
             serializer.save(responsavel=self.request.user)
         else:
             serializer.save()
@@ -137,8 +185,9 @@ class OrdemServicoViewSet(viewsets.ModelViewSet):
             return OrdemServico.objects.none()
         user = self.request.user
         qs = ordenar_ordens(OrdemServico.objects.select_related(
-            'equipamento', 'responsavel', 'criterios_criticidade_na_abertura__criado_por',
-            'alerta_origem__sensor',
+            'equipamento', 'equipamento__localizacao', 'responsavel',
+            'criterios_criticidade_na_abertura__criado_por',
+            'alerta_origem__sensor', 'sensor_origem', 'historico',
         ).prefetch_related('alertas_relacionados__sensor'))
         
         return visible_work_orders(user, qs)

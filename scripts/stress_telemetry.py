@@ -52,8 +52,9 @@ def run_stress_test(num_leituras, num_threads):
             return f"Erro: {e}"
         return "OK"
 
-    # Gera valores que flutuam em torno do limite para forçar disparos e escaladas
-    valores = [random.uniform(70, 120) for _ in range(num_leituras)]
+    # Gera valores em torno do limite único (70% a 120% do limite) para forçar disparos e normalizações
+    limite = float(sensor.limite_alerta)
+    valores = [random.uniform(limite * 0.7, limite * 1.2) for _ in range(num_leituras)]
     
     start_time = time.time()
     
@@ -83,7 +84,8 @@ def run_stress_test(num_leituras, num_threads):
     if alerta_final:
         print(f"Alerta Ativo: Nivel {alerta_final.nivel.upper()} (Valor final processado)")
     if os_gerada:
-        print(f"O.S. Vinculada: #{os_gerada.id} | Prioridade: {os_gerada.prioridade.upper()}")
+        prioridade_label = (os_gerada.prioridade or 'A DEFINIR').upper()
+        print(f"O.S. Vinculada: #{os_gerada.id} | Prioridade: {prioridade_label}")
     
     print("-" * 30)
 

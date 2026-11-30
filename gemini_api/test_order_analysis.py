@@ -159,6 +159,39 @@ class OrderAnalysisTests(AnalysisFixtures):
         self.assertEqual(self.client.post(self.url).status_code, 401)
         self.generate.assert_not_called()
 
+    def test_structured_json_response_is_parsed_normalized_and_returned(self):
+        structured_payload = {
+            'resumo_executivo': 'Vazamento no acoplamento requer inspeção do selo mecânico.',
+            'nivel_urgencia_sugerido': 'alta',
+            'fatos_observados': ['OS aberta com descrição de vazamento no acoplamento.'],
+            'hipoteses_causa': [
+                {
+                    'hipotese': 'Desgaste prematuro do selo mecânico',
+                    'probabilidade': 'alta',
+                    'justificativa': 'Houve troca recente de vedação há 2 dias.',
+                },
+            ],
+            'pontos_atencao': ['Verificar bloqueio da bomba antes de inspecionar o acoplamento.'],
+            'plano_acao': [
+                {'ordem': 2, 'acao': 'Inspecionar alinhamento do eixo.', 'tipo': 'inspecao'},
+                {'ordem': 1, 'acao': 'Executar bloqueio LOTO da bomba.', 'tipo': 'seguranca'},
+            ],
+            'lacunas_informacao': ['Sem medição recente de vibração.'],
+            'observacoes_empresa': ['Seguir checklist interno de selo mecânico.'],
+        }
+        self.generate.return_value = (json.dumps(structured_payload, ensure_ascii=False), 'gemini-2.5-flash')
+        response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['schema_version'], '1.0')
+        self.assertEqual(response.data['model_used'], 'gemini-2.5-flash')
+        analysis = response.data['analysis']
+        self.assertEqual(analysis['nivel_urgencia_sugerido'], 'alta')
+        self.assertEqual([step['tipo'] for step in analysis['plano_acao']], ['seguranca', 'inspecao'])
+        self.assertEqual([step['ordem'] for step in analysis['plano_acao']], [1, 2])
+        self.assertIn('Vazamento no acoplamento', response.data['response'])
+        self.assertEqual(self.generate.call_args.kwargs['response_mime_type'], 'application/json')
+        self.assertIn('properties', self.generate.call_args.kwargs['response_schema'])
+
 
 class CompanyPromptTests(AnalysisFixtures):
     def setUp(self):
@@ -225,5 +258,39 @@ class CompanyPromptTests(AnalysisFixtures):
         self.assertEqual(PromptAnaliseOS.objects.count(), 1)
         self.assertEqual(self.client.patch(self.config_url, {}, format='json').status_code, 400)
 
-    def test_legacy_global_prompts_remain_admin_only(self):
+    def test_gestor_can_manage_only_own_company_prompts(self):
+        resp = self.client.get(reverse('gemini_prompts_list'))
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertTrue(len(resp.data) >= 6)
+        first = resp.data[0]
+        self.assertEqual(first['empresa'], self.company.pk)
+        self.assertIn('categoria', first)
+        self.assertIn('onde_e_usado', first)
+        self.assertIn('exemplos', first)
+
+        # Não pode consultar nem editar prompts de outra empresa ou globais
+        self.assertEqual(
+            self.client.get(reverse('gemini_prompts_list'), {'empresa': self.other_company.pk}).status_code,
+            403,
+        )
+        update = self.client.patch(
+            reverse('gemini_prompts_detail', args=[first['id']]),
+            {'custom_text': 'Instrução da empresa 1'},
+            format='json',
+        )
+        self.assertEqual(update.status_code, 200)
+        self.assertEqual(update.data['custom_text'], 'Instrução da empresa 1')
+
+        # Técnico não acessa
+        self.client.force_authenticate(self.tech)
         self.assertEqual(self.client.get(reverse('gemini_prompts_list')).status_code, 403)
+        self.assertEqual(self.client.patch(reverse('gemini_prompts_detail', args=[first['id']]), {'custom_text': 'x'}, format='json').status_code, 403)
+
+        # Outro gestor vê padrão limpo da sua empresa
+        other_mgr = Usuario.objects.create_user(username='other_mgr_prompts', tipo_usuario='gestor', empresa=self.other_company)
+        self.client.force_authenticate(other_mgr)
+        other_list = self.client.get(reverse('gemini_prompts_list'))
+        self.assertEqual(other_list.status_code, 200)
+        matching = [item for item in other_list.data if item['key'] == first['key']][0]
+        self.assertEqual(matching['custom_text'], '')
+        self.assertEqual(self.client.patch(reverse('gemini_prompts_detail', args=[first['id']]), {'custom_text': 'Hack'}, format='json').status_code, 403)

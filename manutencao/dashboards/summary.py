@@ -47,7 +47,7 @@ def build_summary(request, kpi_service):
     if p.get('equipamento_id'):
         equipments = equipments.filter(pk=p['equipamento_id'])
     orders = orders.filter(equipamento__in=equipments)
-    opened = orders.filter(status__in=['pendente', 'andamento'])
+    opened = orders.filter(status__in=['aberta', 'pendente'])
     alerts = Alerta.objects.filter(equipamento__in=equipments).select_related(
         'equipamento', 'sensor', 'ordem_servico', 'ordem_servico_preditiva')
     active = alerts.filter(status='ativo')
@@ -60,23 +60,17 @@ def build_summary(request, kpi_service):
             result[row[field]] = row['total']
         return result
 
-    equipment_counts = counts(equipments, 'status', ['ativo', 'manutencao', 'inativo'])
+    equipment_counts = counts(equipments, 'status', ['ativo', 'inativo'])
     equipment_counts['total'] = sum(equipment_counts.values())
-    active_counts = counts(active, 'nivel', ['baixo', 'medio', 'critico'])
-    active_counts['total'] = sum(active_counts.values())
-    recent_counts = counts(recent, 'nivel', ['baixo', 'medio', 'critico'])
-    recent_counts['total'] = sum(recent_counts.values())
+    active_total = active.count()
+    recent_total = recent.count()
+    active_counts = {'critico': active_total, 'total': active_total}
+    recent_counts = {'critico': recent_total, 'total': recent_total}
     priority = prioridade_rank()
-    severity = Case(When(nivel='critico', then=0), When(nivel='medio', then=1),
-                    default=2, output_field=IntegerField())
 
     def order_list(qs, personal=False):
         qs = qs.annotate(priority_rank=priority)
         fields = ['priority_rank', 'data_abertura', 'pk']
-        if personal:
-            qs = qs.annotate(work_rank=Case(When(status='andamento', then=0), default=1,
-                                          output_field=IntegerField()))
-            fields.insert(0, 'work_rank')
         items = list(qs.order_by(*fields)[:5])
         data = OrdemServicoSerializer(items, many=True).data
         for item, order in zip(data, items):
@@ -95,8 +89,7 @@ def build_summary(request, kpi_service):
         'alertas_ativos': active_counts,
         'alertas_24h': recent_counts,
         'alertas_recentes': AlertaSerializer(recent.order_by('-data_alerta', '-pk')[:6], many=True).data,
-        'alertas_prioritarios': AlertaSerializer(active.annotate(severity_rank=severity).order_by(
-            'severity_rank', '-data_alerta', '-pk')[:5], many=True).data,
+        'alertas_prioritarios': AlertaSerializer(active.order_by('-data_alerta', '-pk')[:5], many=True).data,
         'os_abertas': opened.count(),
         'ordens_abertas': opened.count(),
         'ordens_sem_tecnico': free.count(),
@@ -107,7 +100,6 @@ def build_summary(request, kpi_service):
         result.update({
             'minhas_ordens': mine.count(),
             'minhas_pendentes': mine.filter(status='pendente').count(),
-            'minhas_em_andamento': mine.filter(status='andamento').count(),
             'minhas_ordens_prioritarias': order_list(mine, personal=True),
             'ordens_disponiveis': order_list(free),
             'total_equipamentos': equipment_counts['total'],
@@ -124,7 +116,10 @@ def build_summary(request, kpi_service):
     if user.tipo_usuario == 'admin' and not p.get('empresa_id'):
         # Separate aggregations avoid multiplying counts through unrelated joins.
         eq_counts = {r['empresa_id']: r for r in equipments.order_by().values('empresa_id').annotate(
-            total=Count('pk'), manutencao=Count('pk', filter=Q(status='manutencao')))}
+            total=Count('pk'),
+            ativos=Count('pk', filter=Q(status='ativo')),
+            inativos=Count('pk', filter=Q(status='inativo')),
+        )}
         alert_counts = dict(active.filter(nivel='critico').order_by().values(
             'equipamento__empresa_id').annotate(total=Count('pk')).values_list('equipamento__empresa_id', 'total'))
         order_counts = {r['equipamento__empresa_id']: r for r in opened.order_by().values(
@@ -134,7 +129,9 @@ def build_summary(request, kpi_service):
             eq = eq_counts.get(company.pk, {})
             work = order_counts.get(company.pk, {})
             companies.append({'id': company.pk, 'nome': company.nome,
-                              'equipamentos': eq.get('total', 0), 'em_manutencao': eq.get('manutencao', 0),
+                              'equipamentos': eq.get('total', 0),
+                              'ativos': eq.get('ativos', 0),
+                              'inativos': eq.get('inativos', 0),
                               'alertas_criticos': alert_counts.get(company.pk, 0),
                               'ordens_abertas': work.get('total', 0), 'sem_responsavel': work.get('livres', 0)})
         companies.sort(key=lambda c: (-c['alertas_criticos'], -c['sem_responsavel'], c['nome'].casefold()))
@@ -143,7 +140,20 @@ def build_summary(request, kpi_service):
         result['empresas_com_alertas_criticos'] = sum(c['alertas_criticos'] > 0 for c in companies)
 
     if not p['incluir_desempenho']:
+        if user.tipo_usuario == 'gestor' and user.empresa_id:
+            from .team import build_team_dashboard_preview
+            result['resumo_equipe'] = build_team_dashboard_preview(user.empresa_id, now)
+        elif user.tipo_usuario == 'admin' and p.get('empresa_id'):
+            from .team import build_team_dashboard_preview
+            result['resumo_equipe'] = build_team_dashboard_preview(p['empresa_id'], now)
         return result
+
+    if user.tipo_usuario == 'gestor' and user.empresa_id:
+        from .team import build_team_dashboard_preview
+        result['resumo_equipe'] = build_team_dashboard_preview(user.empresa_id, now)
+    elif user.tipo_usuario == 'admin' and p.get('empresa_id'):
+        from .team import build_team_dashboard_preview
+        result['resumo_equipe'] = build_team_dashboard_preview(p['empresa_id'], now)
     completed = orders.filter(status='concluida', data_conclusao__isnull=False)
     if p.get('dias'):
         completed = completed.filter(data_abertura__gte=now - timedelta(days=p['dias']))

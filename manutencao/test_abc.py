@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import Empresa, Usuario
-from ativos.models import Equipamento, CriteriosCriticidade, PlanoManutencao
+from ativos.models import Equipamento, CriteriosCriticidade
 from ativos.services import aplicar_criticidade, CRITERIOS_SUGERIDOS
 from alertas.models import Alerta
 from .models import OrdemServico
@@ -36,7 +36,7 @@ class PrioridadeABCTests(APITestCase):
         for classe in ('A', 'B', 'C', None):
             self.equipamento.criticidade = classe
             self.equipamento.save()
-            for tipo in ('corretiva', 'preventiva', 'preditiva'):
+            for tipo in ('corretiva', 'preditiva'):
                 with self.subTest(classe=classe, tipo=tipo):
                     ordem = self.criar(tipo_os=tipo, risco_seguranca=True, gravidade_condicao='critica')
                     self.assertEqual(ordem.prioridade, classe)
@@ -113,11 +113,10 @@ class PrioridadeABCTests(APITestCase):
             ordem.save()
 
     def test_encerradas_nao_aceitam_ajuste_ou_restauracao(self):
-        for status in ('concluida', 'cancelada'):
-            ordem = self.criar(status=status)
-            for action in ('ajustar-prioridade', 'restaurar-prioridade'):
-                response = self.client.post(reverse('ordens-servico-' + action, args=[ordem.pk]), {'prioridade': 'A', 'justificativa': 'Teste'})
-                self.assertEqual(response.status_code, 400)
+        ordem = self.criar(status='concluida')
+        for action in ('ajustar-prioridade', 'restaurar-prioridade'):
+            response = self.client.post(reverse('ordens-servico-' + action, args=[ordem.pk]), {'prioridade': 'A', 'justificativa': 'Teste'})
+            self.assertEqual(response.status_code, 400)
 
     def test_os_legada_sem_base_nao_permite_restauracao(self):
         ordem = self.criar()
@@ -125,21 +124,12 @@ class PrioridadeABCTests(APITestCase):
         response = self.client.post(reverse('ordens-servico-restaurar-prioridade', args=[ordem.pk]), {'justificativa': 'Rever legado'})
         self.assertEqual(response.status_code, 400)
 
-    def test_heranca_e_preservada_por_alerta_tendencia_e_horimetro(self):
-        plano = PlanoManutencao.objects.create(equipamento=self.equipamento, nome_servico='Lubrificar', descricao='Rotina', intervalo_horas=100, prioridade='critica')
-        self.equipamento.horimetro = 110
-        self.equipamento.save()
-        programada = OrdemServico.objects.get(titulo__contains=plano.nome_servico)
-        self.assertEqual(programada.prioridade, 'B')
-        alerta = Alerta.objects.create(equipamento=self.equipamento, tipo_alerta='Temperatura', descricao='Quente', nivel='baixo')
+    def test_heranca_e_preservada_por_alerta_e_tendencia(self):
+        alerta = Alerta.objects.create(equipamento=self.equipamento, tipo_alerta='Temperatura', descricao='Quente', nivel='critico')
         ordem = PrioridadeOSService.criar_por_alerta(alerta)
         self.assertEqual(ordem.prioridade, 'B')
-        alerta.nivel = 'critico'
-        alerta.save()
-        ordem.refresh_from_db()
-        self.assertEqual(ordem.prioridade, 'B')
         tendencia = Alerta.objects.create(equipamento=self.equipamento, tipo_alerta='Tendência', descricao='Subindo', origem='tendencia',
-            dados_analise={'intervention_recommended': True, 'risk_level': 'medio'})
+            dados_analise={'intervention_recommended': True, 'risk_level': 'alto'})
         preditiva = PrioridadeOSService.criar_por_tendencia(tendencia)
         aplicar_criticidade(self.equipamento, 'A', 'Mudança operacional.', self.gestor)
         tendencia.dados_analise['risk_level'] = 'critico'
@@ -157,7 +147,7 @@ class PrioridadeABCTests(APITestCase):
         self.equipamento.criticidade = 'A'
         self.equipamento.save()
         mais_antiga = self.criar(data_abertura=timezone.now() - timedelta(days=10))
-        self.criar(status='cancelada')
+        self.criar(status='concluida')
         response = self.client.get(self.url, {'abertas': 'true', 'limit': 3})
         self.assertEqual(response.data['results'][0]['id'], mais_antiga.pk)
         self.assertEqual(response.data['count'], 26)

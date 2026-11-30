@@ -2,7 +2,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.urls import reverse
-from .models import Empresa, Equipamento, PlanoManutencao, TipoEquipamento, HistoricoCriticidadeEquipamento, CriteriosCriticidade
+from .models import Empresa, Equipamento, TipoEquipamento, HistoricoCriticidadeEquipamento, CriteriosCriticidade
 from manutencao.models import OrdemServico
 from accounts.models import Usuario
 
@@ -41,7 +41,7 @@ class AtivosTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(Equipamento.objects.filter(numero_serie='SN-CROSS').exists())
 
-    def test_gestor_cannot_create_location_or_plan_for_another_company(self):
+    def test_gestor_cannot_create_location_for_another_company(self):
         outra_empresa = Empresa.objects.create(
             nome='Outra', cnpj='113', email='outra2@a.com'
         )
@@ -57,64 +57,8 @@ class AtivosTests(APITestCase):
             {'equipamento': equipamento.id, 'setor': 'Privado'},
             format='json',
         )
-        plan_response = self.client.post(
-            reverse('planos-manutencao-list'),
-            {
-                'equipamento': equipamento.id,
-                'nome_servico': 'Plano privado',
-                'descricao': 'Teste',
-                'intervalo_horas': 100,
-                'prioridade': 'media',
-                'ativo': True,
-            },
-            format='json',
-        )
 
         self.assertEqual(location_response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(plan_response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertFalse(PlanoManutencao.objects.filter(equipamento=equipamento).exists())
-
-class PlanoManutencaoTests(APITestCase):
-    def setUp(self):
-        self.empresa = Empresa.objects.create(nome="Beta", cnpj="222", email="b@b.com")
-        self.user = Usuario.objects.create_user(
-            username="gestor_planos", password="123", tipo_usuario="gestor", empresa=self.empresa
-        )
-        self.client.force_authenticate(user=self.user)
-        self.motor = Equipamento.objects.create(
-            nome="Motor Preditivo", tipo="Motor", numero_serie="PRED-999", 
-            empresa=self.empresa, horimetro=200.0
-        )
-        self.plano_url = reverse('planos-manutencao-list')
-
-    def test_horimetro_trigger(self):
-        """Testa se a O.S. preditiva é gerada corretamente ao atingir o horímetro."""
-        # Cria plano de 100h (proximo disparo em 300h pois o motor já tem 200h)
-        plano_data = {
-            "equipamento": self.motor.id,
-            "nome_servico": "Troca de Óleo",
-            "descricao": "Serviço de teste",
-            "intervalo_horas": 100.0,
-            "prioridade": "media",
-            "ativo": True
-        }
-        response = self.client.post(self.plano_url, plano_data)
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
-        
-        # 1. Atualiza para 250h (não deve gerar OS)
-        self.motor.horimetro = 250.0
-        self.motor.save()
-        self.assertEqual(OrdemServico.objects.filter(tipo_os='preditiva').count(), 0)
-
-        # 2. Atualiza para 310h (DEVE gerar OS)
-        self.motor.horimetro = 310.0
-        self.motor.save()
-        self.assertEqual(OrdemServico.objects.filter(tipo_os='preditiva').count(), 1)
-
-        # 3. Teste anti-duplicação (315h não gera nova OS)
-        self.motor.horimetro = 315.0
-        self.motor.save()
-        self.assertEqual(OrdemServico.objects.filter(tipo_os='preditiva').count(), 1)
 
 
 class CriticidadeTests(APITestCase):

@@ -37,7 +37,7 @@ class GeminiApiTests(APITestCase):
             equipamento=self.equipamento,
             titulo="Troca de vedação",
             descricao="Verificar vazamento",
-            status="pendente",
+            status="aberta",
             prioridade="medio",
         )
         self.os_atribuida = OrdemServico.objects.create(
@@ -45,7 +45,7 @@ class GeminiApiTests(APITestCase):
             titulo="Inspeção elétrica",
             descricao="Verificar painel",
             responsavel=self.tecnico,
-            status="andamento",
+            status="pendente",
             prioridade="critico",
         )
         self.os_concluida = OrdemServico.objects.create(
@@ -205,6 +205,20 @@ class GeminiApiTests(APITestCase):
         )
         self.assertEqual(reset_response.status_code, status.HTTP_200_OK)
         self.assertEqual(reset_response.data['custom_text'], '')
+
+    def test_safe_prompt_formatting_and_company_resolution(self):
+        from .context_service import build_base_context
+        from .models import PromptConfig
+        from .prompt_builder import build_chat_prompt
+        PromptConfig.objects.create(
+            key='chat_context',
+            empresa=self.empresa,
+            label='Ctx',
+            original_text='orig',
+            custom_text='Empresa {company_name} chave {desconhecida}',
+        )
+        prompt = build_chat_prompt(self.gestor, build_base_context(self.gestor), 'Pergunta')
+        self.assertIn(f'Empresa {self.empresa.nome} chave {{desconhecida}}', prompt)
 
     @patch('gemini_api.views.is_gemini_available', return_value=True)
     @patch('gemini_api.views.generate_content', return_value=('Análise simulada', 'teste'))

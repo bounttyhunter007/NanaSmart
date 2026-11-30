@@ -22,11 +22,10 @@ class OrdemServico(models.Model):
     
     # Tipo da OS
     TIPO_OS_CHOICES = (
-        ('corretiva',  'Corretiva'),   # Gerada por alerta de sensor
-        ('preditiva',  'Preditiva'),   # Gerada por horímetro (plano de manutenção)
-        ('preventiva', 'Preventiva'),  # Criada manualmente pelo gestor
+        ('preditiva',  'Preditiva'),   # Fluxo principal: gerada por tendência preditiva
+        ('corretiva',  'Corretiva'),   # Gerada por limite de sensor ou aberta manualmente
     )
-    tipo_os = models.CharField(max_length=20, choices=TIPO_OS_CHOICES, default='preventiva')
+    tipo_os = models.CharField(max_length=20, choices=TIPO_OS_CHOICES, default='corretiva')
 
     # Dados da OS
     titulo = models.CharField(max_length=200)
@@ -36,12 +35,11 @@ class OrdemServico(models.Model):
     
     # Status e Prioridade
     STATUS_CHOICES = (
+        ('aberta', 'Aberta'),
         ('pendente', 'Pendente'),
-        ('andamento', 'Em Andamento'),
         ('concluida', 'Concluída'),
-        ('cancelada', 'Cancelada'),
     )
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pendente')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='aberta')
     
     PRIORIDADE_CHOICES = (('A', 'A — Alta'), ('B', 'B — Média'), ('C', 'C — Baixa'))
     prioridade = models.CharField(max_length=20, choices=PRIORIDADE_CHOICES, default=None, null=True, blank=True)
@@ -80,10 +78,16 @@ class OrdemServico(models.Model):
                 for campo in imutaveis:
                     if getattr(self, campo) != getattr(anterior, campo):
                         raise ValidationError({campo: 'O contexto da abertura da OS é imutável.'})
-                if anterior.status in ('concluida', 'cancelada') and self.prioridade != anterior.prioridade:
-                    raise ValidationError({'prioridade': 'Uma ordem encerrada não pode mudar de prioridade.'})
-            if anterior and anterior.status in ('concluida', 'cancelada') and self.status != anterior.status:
-                raise ValidationError({'status': 'Uma ordem concluída ou cancelada não pode mudar de status.'})
+                if anterior.status == 'concluida' and self.prioridade != anterior.prioridade:
+                    raise ValidationError({'prioridade': 'Uma ordem concluída não pode mudar de prioridade.'})
+            if anterior and anterior.status == 'concluida' and self.status != anterior.status:
+                raise ValidationError({'status': 'Uma ordem concluída não pode mudar de status.'})
+            if self.status != 'concluida':
+                expected_status = 'pendente' if self.responsavel_id else 'aberta'
+                if self.status != expected_status:
+                    self.status = expected_status
+                    if kwargs.get('update_fields') is not None:
+                        kwargs['update_fields'] = set(kwargs['update_fields']) | {'status'}
             if self.status == 'concluida' and not self.data_conclusao:
                 self.data_conclusao = timezone.now()
                 if kwargs.get('update_fields') is not None:

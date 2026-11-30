@@ -1,3 +1,4 @@
+from accounts.permissions import IsOperationalUser
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import BasePermission, IsAuthenticated
@@ -35,6 +36,26 @@ class CanConfigureOsAnalysis(BasePermission):
         return request.user.is_authenticated and request.user.tipo_usuario in ('admin', 'gestor')
 
 
+def _resolve_prompt_company_id(request, require_for_admin=False):
+    selected = request.query_params.get('empresa')
+    if request.user.tipo_usuario == 'gestor':
+        company_id = request.user.empresa_id
+        if not company_id:
+            raise PermissionDenied('Seu usuário não possui empresa vinculada.')
+        if selected is not None and selected != '' and selected != str(company_id):
+            raise PermissionDenied('Você só pode configurar a própria empresa.')
+        return company_id
+    if selected in (None, ''):
+        if require_for_admin:
+            raise ValidationError({'empresa': 'Selecione uma empresa.'})
+        return None
+    try:
+        company_id = int(selected)
+    except (TypeError, ValueError):
+        raise ValidationError({'empresa': 'Selecione uma empresa.'})
+    return get_object_or_404(Empresa, pk=company_id).pk
+
+
 @extend_schema(parameters=[OpenApiParameter(
     'empresa', int, description='Obrigatória para administrador. Gestores só podem informar a própria empresa.',
 )])
@@ -43,19 +64,7 @@ class PromptAnaliseOSView(APIView):
     serializer_class = PromptAnaliseOSSerializer
 
     def get_company_id(self, request):
-        selected = request.query_params.get('empresa')
-        if request.user.tipo_usuario == 'gestor':
-            company_id = request.user.empresa_id
-            if not company_id:
-                raise PermissionDenied('Seu usuário não possui empresa vinculada.')
-            if selected is not None and selected != str(company_id):
-                raise PermissionDenied('Você só pode configurar a própria empresa.')
-            return company_id
-        try:
-            company_id = int(selected)
-        except (TypeError, ValueError):
-            raise ValidationError({'empresa': 'Selecione uma empresa.'})
-        return get_object_or_404(Empresa, pk=company_id).pk
+        return _resolve_prompt_company_id(request, require_for_admin=True)
 
     @extend_schema(responses=PromptAnaliseOSSerializer)
     def get(self, request):
@@ -83,52 +92,40 @@ class PromptAnaliseOSResetView(PromptAnaliseOSView):
         return Response(prompt_config_data(company_id))
 
 
-class IsAdminUser:
-    """Simple permission check: only admin users can access."""
-    def has_permission(self, request, view):
-        return (
-            request.user
-            and request.user.is_authenticated
-            and getattr(request.user, 'tipo_usuario', None) == 'admin'
-        )
-
-
 class PromptConfigListView(APIView):
     """
-    GET  — List all prompt configs (auto-seeds defaults if empty).
+    GET — Lista todas as configurações de prompts do escopo (empresa do gestor/filtro ou global).
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, CanConfigureOsAnalysis]
 
     @extend_schema(
         operation_id='gemini_prompts_list',
+        parameters=[OpenApiParameter(
+            'empresa', int, required=False,
+            description='Opcional para administrador (vazio = padrão global). Gestores acessam somente a própria empresa.',
+        )],
         responses=PromptConfigSerializer(many=True),
     )
     def get(self, request):
-        # Auto-seed: if no configs exist, create all defaults
+        empresa_id = _resolve_prompt_company_id(request, require_for_admin=False)
         defaults = get_all_defaults()
-        if not PromptConfig.objects.exists():
-            for key, original in defaults.items():
-                label = dict(PromptConfig.PROMPT_KEYS).get(key, key)
-                PromptConfig.objects.create(
-                    key=key,
-                    label=label,
-                    original_text=original,
-                    custom_text='',
-                )
-
-        # Ensure all keys exist (in case new ones were added)
-        existing_keys = set(PromptConfig.objects.values_list('key', flat=True))
+        labels = dict(PromptConfig.PROMPT_KEYS)
+        existing_keys = set(
+            PromptConfig.objects.filter(empresa_id=empresa_id).values_list('key', flat=True)
+        )
         for key, original in defaults.items():
             if key not in existing_keys:
-                label = dict(PromptConfig.PROMPT_KEYS).get(key, key)
-                PromptConfig.objects.create(
+                PromptConfig.objects.get_or_create(
+                    empresa_id=empresa_id,
                     key=key,
-                    label=label,
-                    original_text=original,
-                    custom_text='',
+                    defaults={
+                        'label': labels.get(key, key),
+                        'original_text': original,
+                        'custom_text': '',
+                    },
                 )
 
-        configs = PromptConfig.objects.all()
+        configs = PromptConfig.objects.filter(empresa_id=empresa_id).order_by('key')
         serializer = PromptConfigSerializer(configs, many=True)
         return Response(serializer.data)
 
@@ -139,21 +136,25 @@ class PromptConfigDetailView(APIView):
     PATCH  — Update custom_text (and optionally label).
     POST   — Reset custom_text to empty (restores original).
     """
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, CanConfigureOsAnalysis]
     serializer_class = PromptConfigSerializer
 
-    def get_object(self, pk):
+    def get_object(self, request, pk):
         try:
-            return PromptConfig.objects.get(pk=pk)
+            obj = PromptConfig.objects.get(pk=pk)
         except PromptConfig.DoesNotExist:
             return None
+        if request.user.tipo_usuario == 'gestor':
+            if not request.user.empresa_id or obj.empresa_id != request.user.empresa_id:
+                raise PermissionDenied('Você só pode acessar prompts da própria empresa.')
+        return obj
 
     @extend_schema(
         operation_id='gemini_prompt_detail',
         responses=PromptConfigSerializer,
     )
     def get(self, request, pk):
-        obj = self.get_object(pk)
+        obj = self.get_object(request, pk)
         if not obj:
             return Response({'detail': 'Não encontrado.'}, status=http_status.HTTP_404_NOT_FOUND)
         serializer = PromptConfigSerializer(obj)
@@ -164,7 +165,7 @@ class PromptConfigDetailView(APIView):
         responses=PromptConfigSerializer,
     )
     def patch(self, request, pk):
-        obj = self.get_object(pk)
+        obj = self.get_object(request, pk)
         if not obj:
             return Response({'detail': 'Não encontrado.'}, status=http_status.HTTP_404_NOT_FOUND)
         serializer = PromptConfigSerializer(obj, data=request.data, partial=True)
@@ -175,7 +176,7 @@ class PromptConfigDetailView(APIView):
     @extend_schema(responses=PromptConfigSerializer)
     def post(self, request, pk):
         """Reset: clears custom_text so the original is used."""
-        obj = self.get_object(pk)
+        obj = self.get_object(request, pk)
         if not obj:
             return Response({'detail': 'Não encontrado.'}, status=http_status.HTTP_404_NOT_FOUND)
         obj.custom_text = ''
@@ -196,7 +197,7 @@ class PromptConfigResetView(PromptConfigDetailView):
 
 
 class GeminiBaseView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOperationalUser]
     serializer_class = GeminiMessageSerializer
     response_serializer_class = GeminiResponseSerializer
     system_purpose = "fornecer orientação de manutenção"
@@ -313,7 +314,7 @@ class GeminiFinanceView(GeminiBaseView):
     )
 
     def check_access(self, user):
-        return user.tipo_usuario != 'tecnico'
+        return user.tipo_usuario in ('admin', 'gestor')
 
     def get_prompt(self, user, context, message):
         return build_finance_prompt(user, context, message)

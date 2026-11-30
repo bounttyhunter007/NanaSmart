@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Empresa, Usuario
-from ativos.models import CriteriosCriticidade, Equipamento, PlanoManutencao
+from ativos.models import CriteriosCriticidade, Equipamento
 from alertas.models import Alerta
 from manutencao.dashboards.views import DashboardSummaryView, KpiService
 from manutencao.models import HistoricoManutencao, OrdemServico
@@ -55,10 +55,19 @@ class PresentationDataTests(TestCase):
                         return Sensor.objects.get(pk=sensor['id'])
         raise AssertionError(f'Perfil não encontrado no manifesto: {perfil}')
 
+    def test_operador_incluido_no_total_e_no_resumo_sem_ordens_atribuidas(self):
+        for item in self.manifesto['empresas']:
+            empresa = Empresa.objects.get(pk=item['id'])
+            operador = empresa.usuarios.get(tipo_usuario='operador')
+            self.assertEqual(item['operador'], operador.username)
+            self.assertEqual(empresa.usuarios.count(), 4)
+            self.assertTrue(operador.check_password('123'))
+            self.assertFalse(OrdemServico.objects.filter(responsavel=operador).exists())
+
     def test_cadastros_operacionais_sem_marcacoes_de_demonstracao(self):
         campos = [(Empresa, ['nome', 'endereco']), (Usuario, ['username', 'first_name', 'last_name']),
                   (Equipamento, ['nome', 'numero_serie', 'descricao', 'justificativa_criticidade']),
-                  (Sensor, ['nome', 'descricao']), (PlanoManutencao, ['nome_servico', 'descricao']),
+                  (Sensor, ['nome', 'descricao']),
                   (OrdemServico, ['titulo', 'descricao']),
                   (CriteriosCriticidade, ['representante_manutencao'])]
         for modelo, fields in campos:
@@ -98,10 +107,9 @@ class PresentationDataTests(TestCase):
                 self.assertGreater(kpi['disponibilidade_porcentagem'], 0)
                 self.assertLessEqual(kpi['disponibilidade_porcentagem'], 100)
         for tecnico in Usuario.objects.filter(tipo_usuario='tecnico'):
-            for status in ['pendente', 'andamento']:
-                self.assertTrue(tecnico.minhas_os.filter(status=status).exists())
+            self.assertTrue(tecnico.minhas_os.filter(status='pendente').exists())
             self.assertTrue(OrdemServico.objects.filter(equipamento__empresa=tecnico.empresa,
-                status='pendente', responsavel__isnull=True).exists())
+                status='aberta', responsavel__isnull=True).exists())
         self.assertEqual(HistoricoManutencao.objects.count(), OrdemServico.objects.filter(status='concluida').count())
 
     def test_alertas_tem_evidencia_escalada_recuperacao_e_recorrencia(self):
@@ -118,7 +126,6 @@ class PresentationDataTests(TestCase):
                 if alerta.data_normalizacao:
                     self.assertGreater(alerta.data_normalizacao, alerta.data_alerta)
                 for evento in alerta.historico_niveis:
-                    self.assertIn(evento['nivel'], ['medio', 'critico'])
                     self.assertGreaterEqual(evento['ocorrido_em'], alerta.data_alerta.isoformat())
                 self.assertIn(timezone.localtime(alerta.data_alerta).strftime('%d/%m/%Y %H:%M:%S'),
                               alerta.ordem_servico.descricao)
@@ -133,33 +140,26 @@ class PresentationDataTests(TestCase):
             self.assertLess(ordem.evidencia_preditiva['analise']['current_value'],
                             ordem.evidencia_preditiva['limite_operacional'])
 
-    def test_dashboards_dos_tres_perfis_e_isolamento(self):
+    def test_dashboards_dos_quatro_perfis_e_isolamento(self):
         factory = APIRequestFactory()
         for usuario in Usuario.objects.all():
             request = factory.get('/api/dashboards/resumo/', {'dias': 30})
             force_authenticate(request, user=usuario)
             response = DashboardSummaryView.as_view()(request)
+            if usuario.tipo_usuario == 'operador':
+                self.assertEqual(response.status_code, 403)
+                continue
             self.assertEqual(response.status_code, 200)
             self.assertGreater(response.data['ordens_sem_tecnico'], 0)
             self.assertGreater(response.data['alertas_24h']['total'], 0)
             if usuario.tipo_usuario == 'tecnico':
                 self.assertGreater(response.data['minhas_pendentes'], 0)
-                self.assertGreater(response.data['minhas_em_andamento'], 0)
+                self.assertGreater(response.data['minhas_ordens'], 0)
             else:
                 self.assertGreater(response.data['desempenho']['custo'], 0)
             if usuario.tipo_usuario != 'admin':
                 self.assertTrue(all(eq['empresa'] == usuario.empresa_id
                                     for eq in response.data['opcoes_equipamentos']))
-
-    def test_horimetro_dispara_uma_ordem_pelo_fluxo_real(self):
-        plano = PlanoManutencao.objects.select_related('equipamento').order_by('pk').first()
-        eq = plano.equipamento
-        titulo = f'[PREDITIVA] {plano.nome_servico}'
-        self.assertFalse(OrdemServico.objects.filter(equipamento=eq, titulo=titulo).exists())
-        eq.horimetro = plano.horimetro_ultima_os + plano.intervalo_horas
-        eq.save(update_fields=['horimetro'])
-        eq.save(update_fields=['horimetro'])
-        self.assertEqual(OrdemServico.objects.filter(equipamento=eq, titulo=titulo).count(), 1)
 
     def test_reprocessar_historico_nao_redatera_ocorrencias_nem_duplica_os(self):
         sensor = self.sensor_do_perfil('recorrencia')
@@ -196,7 +196,7 @@ class SeedSafetyTests(TestCase):
 
     def test_validacao_precede_qualquer_limpeza(self):
         for kwargs in [{'num_empresas': 0}, {'equip_por_empresa': -1}, {'dias_historico': 0},
-                       {'funcionarios_por_empresa': 1}]:
+                       {'funcionarios_por_empresa': 1}, {'funcionarios_por_empresa': 2}]:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 popular(**kwargs)
             self.assertTrue(Empresa.objects.filter(pk=self.empresa.pk).exists())
@@ -212,7 +212,7 @@ class SeedSafetyTests(TestCase):
     def test_falha_depois_da_limpeza_restaura_base_e_admin(self):
         with patch.object(seed, 'validar_populacao', side_effect=RuntimeError('falha ao validar')):
             with self.assertRaisesRegex(RuntimeError, 'falha ao validar'):
-                popular(num_empresas=1, equip_por_empresa=1, dias_historico=1, funcionarios_por_empresa=2)
+                popular(num_empresas=1, equip_por_empresa=1, dias_historico=1, funcionarios_por_empresa=3)
         self.assertEqual(list(Empresa.objects.values_list('nome', flat=True)), ['Preservar até commit'])
         self.assertFalse(Telemetria.objects.exists())
         self.admin.refresh_from_db()
@@ -251,7 +251,7 @@ class SeedSafetyTests(TestCase):
     def test_janelas_curta_e_longa_tem_kpis_recentes(self):
         for dias in [1, 120, 365]:
             with self.subTest(dias=dias):
-                popular(num_empresas=1, equip_por_empresa=1, dias_historico=dias, funcionarios_por_empresa=2)
+                popular(num_empresas=1, equip_por_empresa=1, dias_historico=dias, funcionarios_por_empresa=3)
                 eq = Equipamento.objects.get()
                 concluidas = OrdemServico.objects.filter(status='concluida',
                     data_abertura__gte=timezone.now() - timedelta(days=7))
@@ -260,7 +260,7 @@ class SeedSafetyTests(TestCase):
                 self.assertGreater(kpi['custo_total_manutencao'], 0)
 
     def test_um_dia_tambem_cobre_cenarios_e_inativos_tem_historico(self):
-        popular(num_empresas=1, equip_por_empresa=5, dias_historico=1, funcionarios_por_empresa=2)
+        popular(num_empresas=1, equip_por_empresa=5, dias_historico=1, funcionarios_por_empresa=3)
         for sensor in Sensor.objects.all():
             self.assertTrue(sensor.leituras.exists())
         self.assertTrue(Alerta.objects.filter(status='ativo', nivel='critico').exists())
@@ -269,7 +269,7 @@ class SeedSafetyTests(TestCase):
     def test_mesma_seed_reproduz_cadastros_e_valores(self):
         amostras = []
         for _ in range(2):
-            popular(num_empresas=1, equip_por_empresa=1, dias_historico=1, funcionarios_por_empresa=2, rng_seed=9)
+            popular(num_empresas=1, equip_por_empresa=1, dias_historico=1, funcionarios_por_empresa=3, rng_seed=9)
             amostras.append((list(Empresa.objects.values_list('nome', 'cnpj')),
                             list(Usuario.objects.filter(tipo_usuario='tecnico').values_list('username', 'email')),
                             list(Telemetria.objects.order_by('pk').values_list('valor', flat=True))))
