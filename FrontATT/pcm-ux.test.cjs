@@ -47,6 +47,54 @@ function fixture(handler = () => ({ results: [] }), user = { id: 1, tipo_usuario
   return { app, requests };
 }
 
+test('dashboard do administrador filtra empresas críticas e mantém a origem dos dados intacta', () => {
+  const { app } = fixture(undefined, { id: 1, tipo_usuario: 'admin' });
+  app.dashboardSummary.value = { total_empresas: 3, empresas_com_alertas_criticos: 1, os_abertas: 8, ordens_sem_tecnico: 2,
+    empresas: [{ id: 1, nome: 'Alfa', alertas_criticos: 0, sem_responsavel: 0 },
+      { id: 2, nome: 'Beta', alertas_criticos: 2, sem_responsavel: 0 },
+      { id: 3, nome: 'Gama', alertas_criticos: 0, sem_responsavel: 2 }] };
+  assert.equal(app.dashboardCards.value.length, 4);
+  assert.ok(app.dashboardCards.value.every(card => card.action));
+  assert.deepEqual(Array.from(app.dashboardCompanies.value, row => row.id), [2, 3, 1]);
+  app.dashboardAction('empresas_criticas');
+  assert.equal(app.dashboardCompanyFocus.value, 'critical');
+  assert.deepEqual(Array.from(app.dashboardCompanies.value, row => row.id), [2]);
+  app.dashboardCompanyFocus.value = '';
+  assert.equal(app.dashboardCompanies.value.length, 3);
+  assert.deepEqual(Array.from(app.dashboardSummary.value.empresas, row => row.id), [1, 2, 3]);
+  app.logout();
+  assert.equal(app.dashboardCompanyFocus.value, '');
+});
+
+test('cards do técnico mantêm seus escopos e ações globais do admin preservam filtro de consulta', () => {
+  const { app } = fixture(undefined, { id: 7, tipo_usuario: 'tecnico', empresa: 2 });
+  app.dashboardSummary.value = { minhas_pendentes: 2, ordens_sem_tecnico: 3, os_abertas: 8 };
+  assert.equal(app.dashboardCards.value.length, 3);
+  app.dashboardAction(app.dashboardCards.value[0].action);
+  assert.equal(app.filters.ordens.status, 'pendente');
+  assert.equal(app.filters.ordens.responsavel_escopo, 'minhas');
+  app.dashboardAction(app.dashboardCards.value[1].action);
+  assert.equal(app.filters.ordens.status, 'aberta');
+  assert.equal(app.filters.ordens.responsavel_escopo, '');
+  const admin = fixture(undefined, { id: 1, tipo_usuario: 'admin' }).app;
+  admin.dashboardAction('livres');
+  assert.equal(admin.filters.ordens.responsavel_escopo, 'livres');
+  assert.equal(admin.filters.ordens.status, 'em_aberto');
+});
+
+test('operador continua fora do dashboard e atualização tem fallback para datas ausentes', () => {
+  const { app, requests } = fixture(undefined, { id: 1, tipo_usuario: 'operador', empresa: 2 });
+  app.view.value = 'equipamentos';
+  app.dashboardAction('abertas');
+  assert.equal(app.view.value, 'equipamentos');
+  assert.equal(requests.length, 0);
+  assert.equal(app.dashboardSyncLabel.value, 'Aguardando atualização');
+  app.dashboardUpdatedAt.value = 'data inválida';
+  assert.equal(app.dashboardSyncLabel.value, 'Aguardando atualização');
+  app.dashboardUpdatedAt.value = '2026-11-16T12:36:00Z';
+  assert.match(app.dashboardSyncLabel.value, /^Atualizado /);
+});
+
 test('cadastro de equipamento simples sem setor nem sensores faz apenas um POST em equipamentos', async () => {
   const { app, requests } = fixture((url, options) => {
     if (options.method === 'POST' && url.includes('/equipamentos/')) return { id: 10, nome: 'Bomba 1' };

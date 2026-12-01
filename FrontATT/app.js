@@ -354,13 +354,25 @@ createApp({
     const telemetryLiveOpen = ref(false);
     const dashboardTab = ref('minhas');
     const companySearch = ref('');
+    const dashboardCompanyFocus = ref('');
     const dashboardUpdatedAt = ref(null);
     let dashboardRequest = 0, dashboardTimer = null;
     const dashboardAdminOverview = computed(() => isAdmin.value && !globalEmpresa.value);
     const dashboardEquipamentos = computed(() => dashboardSummary.value?.opcoes_equipamentos || []);
     const dashboardEquipmentOptions = computed(() => dashboardEquipamentos.value.filter(e => !dashSetor.value || e.setor === dashSetor.value));
     const availableDashboardSectors = computed(() => dashboardSummary.value?.setores || []);
-    const dashboardCompanies = computed(() => (dashboardSummary.value?.empresas || []).filter(c => c.nome.toLocaleLowerCase('pt-BR').includes(companySearch.value.trim().toLocaleLowerCase('pt-BR'))));
+    const dashboardCompanies = computed(() => (dashboardSummary.value?.empresas || [])
+      .filter(c => c.nome.toLocaleLowerCase('pt-BR').includes(companySearch.value.trim().toLocaleLowerCase('pt-BR')))
+      .filter(c => dashboardCompanyFocus.value !== 'critical' || c.alertas_criticos > 0)
+      .sort((a, b) => (b.alertas_criticos || 0) - (a.alertas_criticos || 0) || (b.sem_responsavel || 0) - (a.sem_responsavel || 0) || a.nome.localeCompare(b.nome, 'pt-BR')));
+    const dashboardSyncLabel = computed(() => {
+      const date = new Date(dashboardUpdatedAt.value);
+      if (!dashboardUpdatedAt.value || !Number.isFinite(date.getTime())) return 'Aguardando atualização';
+      const today = date.toDateString() === new Date().toDateString();
+      return 'Atualizado ' + (today ? 'às ' : 'em ') + date.toLocaleString('pt-BR', today
+        ? { hour: '2-digit', minute: '2-digit' }
+        : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    });
     const dashboardOrders = computed(() => {
       const d = dashboardSummary.value;
       return isTecnico.value ? (dashboardTab.value === 'minhas' ? d?.minhas_ordens_prioritarias : d?.ordens_disponiveis) || [] : d?.ordens_prioritarias || [];
@@ -368,21 +380,21 @@ createApp({
     const dashboardCards = computed(() => {
       const d = dashboardSummary.value;
       if (dashboardAdminOverview.value) return [
-        { label: 'Empresas cadastradas', value: d?.total_empresas },
-        { label: 'Empresas com alertas críticos', value: d?.empresas_com_alertas_criticos, critical: true },
-        { label: 'Ordens abertas', value: d?.os_abertas },
-        { label: 'Sem responsável', value: d?.ordens_sem_tecnico },
+        { label: 'Empresas', value: d?.total_empresas, action: 'empresas' },
+        { label: 'Empresas com alertas críticos', value: d?.empresas_com_alertas_criticos, critical: true, action: 'empresas_criticas' },
+        { label: 'Ordens em aberto', value: d?.os_abertas, action: 'abertas' },
+        { label: 'Sem responsável', value: d?.ordens_sem_tecnico, attention: true, action: 'livres' },
       ];
       if (isTecnico.value) return [
-        { label: 'Minhas pendentes', value: d?.minhas_pendentes ?? d?.minhas_ordens, action: 'pendente' },
-        { label: 'Abertas (sem atribuição)', value: d?.ordens_sem_tecnico, action: 'aberta' },
-        { label: 'Em aberto (total)', value: d?.os_abertas, action: 'em_aberto' },
+        { label: 'Minhas atribuídas', value: d?.minhas_pendentes ?? d?.minhas_ordens, primary: true, action: 'pendente' },
+        { label: 'Sem responsável', value: d?.ordens_sem_tecnico, attention: true, action: 'aberta' },
+        { label: 'Total em aberto', value: d?.os_abertas, action: 'em_aberto' },
       ];
       return [
         { label: 'Alertas críticos ativos', value: d?.alertas_ativos?.critico, critical: true, action: 'alertas' },
         { label: 'Equipamentos inativos', value: d?.resumo_status?.inativo, action: 'equipamentos' },
-        { label: 'Ordens abertas', value: d?.os_abertas, action: 'abertas' },
-        { label: 'Sem responsável', value: d?.ordens_sem_tecnico, action: 'livres' },
+        { label: 'Ordens em aberto', value: d?.os_abertas, action: 'abertas' },
+        { label: 'Sem responsável', value: d?.ordens_sem_tecnico, attention: true, action: 'livres' },
       ];
     });
     const dashboardMetrics = computed(() => dashboardSummary.value?.desempenho || {});
@@ -412,6 +424,19 @@ createApp({
       return openOrderDetails(order);
     }
     function dashboardAction(action) {
+      if (isOperador.value) return;
+      if (action === 'empresas') {
+        if (!isAdmin.value) return;
+        filters.empresas.search = '';
+        return navigate('empresas');
+      }
+      if (action === 'empresas_criticas') {
+        if (!dashboardAdminOverview.value) return;
+        dashboardCompanyFocus.value = 'critical';
+        companySearch.value = '';
+        nextTick(() => document.getElementById('dashboard-company-list')?.focus());
+        return;
+      }
       if (action === 'alertas') {
         Object.assign(filters.alertas, { search: '', nivel: 'critico', origem: '', equipamento: dashEquipamento.value, sensor: '', from: '', to: '', status: 'ativo', setor: dashSetor.value });
         return navigate('alertas');
@@ -702,6 +727,7 @@ createApp({
     }
 
     function logout() {
+      dashboardCompanyFocus.value = ''; companySearch.value = '';
       resetLocations();
       resetTeamState();
       clearOsPrompt();
@@ -3737,6 +3763,7 @@ createApp({
     });
 
     function onGlobalEmpresaChange() {
+      dashboardCompanyFocus.value = ''; companySearch.value = '';
       resetLocations();
       resetTeamState();
       closeABC(); closeEquipModal();
@@ -4059,6 +4086,7 @@ createApp({
     }
 
     return {
+      dashboardCompanyFocus, dashboardSyncLabel,
       locationState, locationGroups, filteredLocationGroups, locationEquipmentCount,
       locationInactiveCount, locationGroupStats,
       locationSectorPageCount, locationSectorPage, locationSectorRows, selectedLocationGroup,

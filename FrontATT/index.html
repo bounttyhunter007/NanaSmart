@@ -9,7 +9,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="styles.css?v=20261128-v7">
+  <link rel="stylesheet" href="styles.css?v=20261201-dashboard">
   <style>
     .export-btns {
       display: flex;
@@ -239,10 +239,10 @@
         <!-- Dashboard: priorities first; optional detail never starts hidden polling. -->
         <section v-if="view==='dashboard'" class="dashboard-home">
           <header class="dashboard-heading">
-            <div><p class="dashboard-eyebrow">{{ dashboardAdminOverview ? 'ADMINISTRAÇÃO' : isTecnico ? 'MEU TRABALHO' : 'OPERAÇÃO' }}</p><h1>{{ dashboardAdminOverview ? 'Visão das empresas' : isTecnico ? 'Seu próximo atendimento' : 'Prioridades da manutenção' }}</h1><p>{{ dashboardAdminOverview ? 'Compare as empresas e identifique onde sua atenção é necessária.' : isTecnico ? 'Acompanhe seus atendimentos e encontre ordens disponíveis.' : 'Veja o que precisa de atenção e organize os próximos passos.' }}</p></div>
+            <div><p class="dashboard-eyebrow">{{ dashboardAdminOverview ? 'ADMINISTRAÇÃO' : isTecnico ? 'MEU TRABALHO' : 'OPERAÇÃO' }}</p><h1>{{ dashboardAdminOverview ? 'Visão das empresas' : isTecnico ? 'Meus atendimentos' : 'Prioridades da manutenção' }}</h1></div>
             <div class="dashboard-heading-actions"><button v-if="isAdmin && !dashboardAdminOverview" class="btn btn-ghost btn-sm" @click="dashboardCompany()">← Voltar às empresas</button><button class="btn btn-ghost btn-sm" :disabled="dashboardKpisLoading" @click="fetchDashboard()">{{ dashboardKpisLoading ? 'Atualizando…' : 'Atualizar' }}</button><details v-if="isAdminOrGestor" class="dashboard-export"><summary class="btn btn-ghost btn-sm">Exportar</summary><div><button class="btn btn-ghost btn-sm" @click="exportData('dashboard','pdf')">PDF</button><button class="btn btn-ghost btn-sm" @click="exportData('dashboard','excel')">Excel</button></div></details></div>
           </header>
-          <div class="dashboard-sync"><span>{{ dashboardUpdatedAt ? 'Última atualização: ' + fmtDate(dashboardUpdatedAt) : 'Aguardando primeira consulta' }}</span><span>Resumo automático · 30 s</span></div>
+          <div class="dashboard-sync" :title="dashboardUpdatedAt ? fmtDate(dashboardUpdatedAt) + ' · Atualização automática a cada 30 segundos' : 'Atualização automática a cada 30 segundos'"><span><span class="dashboard-sync-dot" :class="{'is-error':dashboardKpisError}" aria-hidden="true"></span>{{ dashboardSyncLabel }} · automático</span></div>
           <div v-if="dashboardKpisError" role="alert" class="telemetry-notice">{{ dashboardKpisError }} <button class="btn btn-ghost btn-sm" :disabled="dashboardKpisLoading" @click="fetchDashboard()">Tentar novamente</button></div>
           <div v-if="!dashboardAdminOverview && !isTecnico" class="dashboard-filters">
             <label>Setor<select v-model="dashSetor" @change="applyDashboardFilters"><option value="">Todos os setores</option><option v-for="setor in availableDashboardSectors" :key="setor" :value="setor">{{ setor }}</option></select></label>
@@ -252,30 +252,30 @@
           <div v-if="dashboardKpisLoading && !dashboardSummary" class="dashboard-skeleton" role="status">Carregando prioridades…</div>
           <template v-if="dashboardSummary">
             <div class="dashboard-stats" :class="{'three':isTecnico}">
-              <component :is="card.action ? 'button' : 'article'" v-for="card in dashboardCards" :key="card.label" class="dashboard-stat" :class="{'needs-attention':card.critical && card.value > 0, actionable:card.action}" @click="dashboardAction(card.action)"><span>{{ card.label }}</span><strong>{{ card.value ?? '—' }}</strong><small v-if="card.action">Ver detalhes →</small></component>
+              <component :is="card.action ? 'button' : 'article'" v-for="card in dashboardCards" :key="card.label" :type="card.action ? 'button' : undefined" class="dashboard-stat" :class="{'needs-attention':card.critical && card.value > 0, 'needs-assignment':card.attention && card.value > 0, 'is-primary':card.primary, 'is-zero':card.value === 0, actionable:card.action}" :aria-label="card.action ? card.label + ': ' + (card.value ?? 'indisponível') + '. Ver detalhes' : undefined" @click="dashboardAction(card.action)"><span>{{ card.label }}</span><strong>{{ card.value ?? '—' }}</strong><span v-if="card.action" class="dashboard-stat-arrow" aria-hidden="true">↗</span></component>
             </div>
             <section v-if="dashboardAdminOverview" class="dashboard-panel">
-              <div class="dashboard-panel-head"><div><h2>Situação por empresa</h2><p>Alertas críticos e ordens sem responsável aparecem primeiro.</p></div><label class="dashboard-company-search">Buscar empresa<input v-model="companySearch" type="search" placeholder="Nome da empresa"></label></div>
-              <div class="dashboard-company-list"><table><thead><tr><th>Empresa</th><th>Ativos / total</th><th>Alertas críticos ativos</th><th>Ordens abertas</th><th>Sem responsável</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody><tr v-for="company in dashboardCompanies" :key="company.id"><td data-label="Empresa"><strong>{{ company.nome }}</strong></td><td data-label="Ativos / total">{{ company.ativos }} / {{ company.equipamentos }}</td><td data-label="Alertas críticos ativos"><span :class="{'dashboard-danger':company.alertas_criticos > 0}">{{ company.alertas_criticos }}</span></td><td data-label="Ordens abertas">{{ company.ordens_abertas }}</td><td data-label="Sem responsável">{{ company.sem_responsavel }}</td><td><button class="btn btn-ghost btn-sm" @click="dashboardCompany(company.id)">Ver empresa →</button></td></tr></tbody></table></div>
-              <div v-if="!dashboardCompanies.length" class="live-placeholder">{{ companySearch ? 'Nenhuma empresa corresponde à busca.' : 'Nenhuma empresa cadastrada.' }}</div>
+              <div class="dashboard-panel-head"><div><h2>Situação por empresa</h2><button v-if="dashboardCompanyFocus === 'critical'" class="dashboard-scope-clear" @click="dashboardCompanyFocus=''">Com alertas críticos <span aria-hidden="true">×</span><span class="sr-only"> · Remover filtro</span></button></div><label class="dashboard-company-search">Buscar empresa<input v-model="companySearch" type="search" placeholder="Nome da empresa"></label></div>
+              <div id="dashboard-company-list" class="dashboard-company-list" tabindex="-1" aria-label="Situação por empresa"><table><thead><tr><th>Empresa</th><th>Ativos / total</th><th>Alertas críticos</th><th>Em aberto</th><th>Sem responsável</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody><tr v-for="company in dashboardCompanies" :key="company.id"><td data-label="Empresa"><strong>{{ company.nome }}</strong></td><td data-label="Ativos / total">{{ company.ativos }} / {{ company.equipamentos }}</td><td data-label="Alertas críticos"><span :class="company.alertas_criticos > 0 ? 'dashboard-danger' : 'dashboard-zero'">{{ company.alertas_criticos }}</span></td><td data-label="Em aberto"><span :class="{'dashboard-zero':company.ordens_abertas === 0}">{{ company.ordens_abertas }}</span></td><td data-label="Sem responsável"><span :class="company.sem_responsavel > 0 ? 'dashboard-warning' : 'dashboard-zero'">{{ company.sem_responsavel }}</span></td><td><button class="btn btn-ghost btn-sm" @click="dashboardCompany(company.id)">Ver empresa →</button></td></tr></tbody></table></div>
+              <div v-if="!dashboardCompanies.length" class="live-placeholder">{{ companySearch || dashboardCompanyFocus ? 'Nenhuma empresa corresponde ao filtro.' : 'Nenhuma empresa cadastrada.' }}</div>
             </section>
             <template v-else>
               <div class="dashboard-priorities" :class="{'technician':isTecnico}">
                 <section class="dashboard-panel">
-                  <div class="dashboard-panel-head"><div><h2>{{ isTecnico ? 'Ordens de serviço' : 'Ordens prioritárias' }}</h2><p>{{ isTecnico ? 'Retome um atendimento ou consulte as oportunidades.' : 'Ordens abertas por prioridade e antiguidade.' }}</p></div><button class="btn btn-ghost btn-sm" @click="openDashboardOrders(isTecnico && dashboardTab==='disponiveis' ? 'livres' : '')">Ver todas →</button></div>
+                  <div class="dashboard-panel-head"><div><h2>{{ isTecnico ? 'Ordens de serviço' : 'Ordens prioritárias' }}</h2></div><button class="btn btn-ghost btn-sm" @click="openDashboardOrders(isTecnico ? (dashboardTab==='disponiveis' ? 'aberta' : 'pendente') : '')">Ver todas →</button></div>
                   <div v-if="isTecnico" class="dashboard-tabs" role="group" aria-label="Ordens exibidas"><button :aria-pressed="dashboardTab==='minhas'" @click="dashboardTab='minhas'">Minhas ordens</button><button :aria-pressed="dashboardTab==='disponiveis'" @click="dashboardTab='disponiveis'">Disponíveis</button></div>
                   <div class="dashboard-rows"><article v-for="order in dashboardOrders" :key="order.id" class="dashboard-order"><div><div class="dashboard-row-label"><span>#{{ order.id }}</span><span class="badge" :class="prioridadeBadge(order.prioridade)">{{ prioridadeLabel(order.prioridade) }}</span><span class="badge" :class="ordemStatusBadge(order.status)">{{ orderStatusLabel(order.status) }}</span></div><h3>{{ order.titulo }}</h3><p>{{ order.equipamento_nome }} · {{ order.responsavel_nome || 'Sem responsável' }}</p><small>Aberta em {{ fmtDate(order.data_abertura) }}</small></div><button class="btn btn-ghost btn-sm" @click="openDashboardOrder(order)">Abrir ordem →</button></article></div>
                   <div v-if="!dashboardOrders.length" class="live-placeholder">{{ isTecnico && dashboardTab==='minhas' ? 'Você não tem atendimentos abertos.' : isTecnico ? 'Nenhuma ordem disponível para assumir.' : 'Nenhuma ordem aberta neste contexto.' }}</div>
                 </section>
                 <section v-if="!isTecnico" class="dashboard-panel">
-                  <div class="dashboard-panel-head"><div><h2>Alertas que precisam de atenção</h2><p>Ocorrências ativas, incluindo as de dias anteriores.</p></div><button class="btn btn-ghost btn-sm" @click="dashboardAllAlerts">Ver todos →</button></div>
+                  <div class="dashboard-panel-head"><div><h2>Alertas ativos</h2></div><button class="btn btn-ghost btn-sm" @click="dashboardAllAlerts">Ver todos →</button></div>
                   <div class="dashboard-rows"><article v-for="alert in dashboardSummary.alertas_prioritarios" :key="alert.id" class="dashboard-alert"><div><div class="dashboard-row-label"><span class="badge badge-red">Crítico</span><span>{{ alert.origem==='tendencia' ? 'Tendência preditiva' : alert.origem==='limite' ? 'Limite operacional' : 'Manual' }}</span></div><h3>{{ alert.tipo_alerta }}</h3><p>{{ alert.equipamento_nome }} · {{ alert.sensor_nome || 'Sem sensor' }}</p><small>{{ fmtDate(alert.data_alerta) }}</small></div><div class="dashboard-row-actions"><button class="btn btn-ghost btn-sm" @click="openAlertaDetails(alert)">Ver alerta →</button><button v-if="alert.origem==='tendencia' && alert.sensor" class="btn btn-ghost btn-sm" @click="showTrends(alert.equipamento,alert.sensor)">Ver análise</button></div></article></div>
                   <div v-if="!dashboardSummary.alertas_prioritarios?.length" class="live-placeholder">Nenhum alerta ativo neste contexto.</div>
                 </section>
               </div>
               <section v-if="!isTecnico && isAdminOrGestor && dashboardSummary.resumo_equipe?.length" class="dashboard-panel dash-team-panel">
                 <div class="dashboard-panel-head">
-                  <div><h2>Equipe em campo</h2><p>O que cada colaborador tem em andamento e concluiu nos últimos 30 dias.</p></div>
+                  <div><h2>Equipe em campo</h2></div>
                   <button class="btn btn-ghost btn-sm" @click="navigate('equipe')">Ver equipe →</button>
                 </div>
                 <div class="dash-team-grid">
@@ -283,11 +283,10 @@
                     <div class="dash-team-ava">{{ (member.nome || '?')[0].toUpperCase() }}</div>
                     <div class="dash-team-info">
                       <strong>{{ member.nome }}</strong>
-                      <small>{{ member.cargo || (member.tipo_usuario === 'tecnico' ? 'Técnico' : 'Gestor') }}</small>
                     </div>
                     <div class="dash-team-metrics">
                       <span class="dash-team-pill" :class="{'is-busy': member.em_andamento > 0}">{{ member.em_andamento }} em andamento</span>
-                      <span class="dash-team-done">{{ member.concluidas_30d }} concluída(s)</span>
+                      <span class="dash-team-done">{{ member.concluidas_30d }} concluídas · 30 dias</span>
                     </div>
                   </button>
                 </div>
@@ -3199,6 +3198,6 @@
 
 </div><!-- /#app -->
 <script src="live-chart.js?v=20261128-v7"></script>
-<script src="app.js?v=20261128-v7"></script>
+<script src="app.js?v=20261201-dashboard"></script>
 </body>
 </html>
