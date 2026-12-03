@@ -1,6 +1,6 @@
 # Documentação vigente do NanaSmart
 
-**Revisão de organização:** 17/11/2026. Comece pelo [README do projeto](../readme.md) para instalar e executar. Esta página indica a referência atual de cada assunto; versões anteriores ficam em [old](old/README.md).
+**Revisão de organização:** 03/12/2026 (limpeza e arquivamento adicional; revisão estrutural anterior em 17/11/2026). Comece pelo [README do projeto](../readme.md) para instalar e executar. Esta página indica a referência atual de cada assunto; versões anteriores e arquivos arquivados ficam em [old](old/README.md).
 
 ## Padrões e arquitetura
 
@@ -35,15 +35,17 @@
 
 ## Referências e entregas acadêmicas
 
-Os arquivos abaixo têm papéis próprios e foram preservados. Diagramas e PDFs históricos não substituem os modelos atuais, a API ou as regras funcionais indicadas acima.
+Os arquivos abaixo têm papéis históricos/acadêmicos e foram arquivados em `DOCS/old/referencias_academicas/`. Diagramas e PDFs históricos não substituem os modelos atuais, a API ou as regras funcionais indicadas acima.
 
-- [Detalhamento - Engenharia.pdf](Detalhamento%20-%20Engenharia.pdf) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [BD PI.pdf](BD%20PI.pdf) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [BancoDeDados.png](BancoDeDados.png) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [Matriz Raci.pdf](Matriz%20Raci.pdf) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [Plano de comunicação e gerenciamento de risco (1).pdf](Plano%20de%20comunica%C3%A7%C3%A3o%20e%20gerenciamento%20de%20risco%20%281%29.pdf) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [Infra_S__nome.png](Infra_S__nome.png) — material de referência acadêmica preservado; não é a especificação vigente do código.
-- [Untitled diagram-2026-09-30-133907.png](Untitled%20diagram-2026-09-30-133907.png) — material de referência acadêmica preservado; não é a especificação vigente do código.
+- [Detalhamento - Engenharia.pdf](old/referencias_academicas/Detalhamento%20-%20Engenharia.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [BD PI.pdf](old/referencias_academicas/BD%20PI.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [BancoDeDados.png](old/referencias_academicas/BancoDeDados.png) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Matriz Raci.pdf](old/referencias_academicas/Matriz%20Raci.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Plano de comunicação e gerenciamento de risco (1).pdf](old/referencias_academicas/Plano%20de%20comunica%C3%A7%C3%A3o%20e%20gerenciamento%20de%20risco%20%281%29.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Infra_S__nome.png](old/referencias_academicas/Infra_S__nome.png) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Untitled diagram-2026-09-30-133907.png](old/referencias_academicas/Untitled%20diagram-2026-09-30-133907.png) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Encerramento do projeto.pdf](old/referencias_academicas/Encerramento%20do%20projeto.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
+- [Relatório de Lições Aprendidas.pdf](old/referencias_academicas/Relat%C3%B3rio%20de%20Li%C3%A7%C3%B5es%20Aprendidas.pdf) — material de referência acadêmica arquivado; não é a especificação vigente do código.
 - [Vídeo de apresentação](https://drive.google.com/file/d/1HilY-0U0K76kJO-bX18bdr9ee6VXiPfm/view?usp=sharing) — link preservado do arquivo original; o conteúdo externo não foi revalidado nesta revisão.
 
 ## Histórico

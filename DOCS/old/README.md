@@ -75,3 +75,34 @@ cc05056e641e35385ec41324110abaa83a0b612882aed44f9052a2dfa6d59ff5  estrutura.txt
 86e9b4e801b40830dcb7516c7da7557f8cf2abe6da27404ffc9d4f99c4066a6b  anotacoes/manutencao/26-8-26-melhorias.txt
 006a81b5782ccd7f81ebaaefe2310bb77ff4b608b2878cc673387891f0e78ba5  anotacoes/video5min_apresentação.txt
 ```
+
+## Arquivamento adicional — 03/12/2026
+
+Nesta limpeza do repositório, arquivos temporários de build/ferramentas, pastas antigas da raiz, versões anteriores de apresentações, auxiliares de diagramas e entregas acadêmicas antigas foram movidos para subpastas em `DOCS/old/` sem exclusão permanente.
+
+Adicionalmente, `.deps/` (6.501 arquivos de dependências Python) e `venv/` (ambiente virtual quebrado/incompleto da raiz) foram movidos para `DOCS/old/ambiente_local/` e retirados do controle de versão via `.gitignore` (`DOCS/old/ambiente_local/`).
+
+| Origem no repositório | Destino em `DOCS/old/` | Motivo |
+|---|---|---|
+| `old/diagrama-de-componentes.txt` | [raiz_antiga/diagrama-de-componentes.txt](raiz_antiga/diagrama-de-componentes.txt) | Arquivos soltos da antiga pasta `old/` na raiz. |
+| `old/diagrama-de-pacotes.txt` | [raiz_antiga/diagrama-de-pacotes.txt](raiz_antiga/diagrama-de-pacotes.txt) | Arquivos soltos da antiga pasta `old/` na raiz. |
+| `.nanamart-deck-build/` | [ferramentas_build/nanamart-deck-build/](ferramentas_build/nanamart-deck-build/) | Artefatos temporários de montagem e renderização de slides. |
+| `.codex-attachments/` | [ferramentas_build/codex-attachments/](ferramentas_build/codex-attachments/) | Anexos temporários de sessão do Codex na raiz. |
+| `.codex-remote-attachments/` | [ferramentas_build/codex-remote-attachments/](ferramentas_build/codex-remote-attachments/) | Anexos remotos temporários de sessão do Codex na raiz. |
+| `.deps/` | `ambiente_local/deps/` *(ignorado pelo Git)* | Dependências vendored retiradas do Git (6.501 arquivos). |
+| `venv/` | `ambiente_local/venv/` *(ignorado pelo Git)* | Ambiente virtual antigo/incompleto da raiz; o projeto usa `.venv/`. |
+| `DOCS/docs_padroes_projeto/Apresentacao/NanaSmart_Padroes_Paginas_Funcoes_v3.pptx` | [apresentacoes/NanaSmart_Padroes_Paginas_Funcoes_v3.pptx](apresentacoes/NanaSmart_Padroes_Paginas_Funcoes_v3.pptx) | Versão anterior da apresentação; substituída por `NanaSmart_Padroes_Visual_Codigo_v4.pptx`. |
+| `DOCS/docs_padroes_projeto/Apresentacao/NanaSmart_Padroes_Projeto_v4.pptx` | [apresentacoes/NanaSmart_Padroes_Projeto_v4.pptx](apresentacoes/NanaSmart_Padroes_Projeto_v4.pptx) | Versão intermediária da apresentação. |
+| `DOCS/docs_padroes_projeto/Apresentacao/NanaSmart_Padroes_Projeto_v5.pptx` | [apresentacoes/NanaSmart_Padroes_Projeto_v5.pptx](apresentacoes/NanaSmart_Padroes_Projeto_v5.pptx) | Versão intermediária da apresentação. |
+| `DOCS/diagramadeClasses.jpg` | [diagramas_e_templates/diagramadeClasses.jpg](diagramas_e_templates/diagramadeClasses.jpg) | Versão anterior do diagrama de classes na raiz de `DOCS/`. |
+| `DOCS/Diagrama_Classes_Slide/fontes/previa.png` | [diagramas_e_templates/previa.png](diagramas_e_templates/previa.png) | Prévia intermediária da geração do diagrama de classes. |
+| `DOCS/Diagramas_UML_2_5/Para_preencher_template/` | [diagramas_e_templates/Para_preencher_template/](diagramas_e_templates/Para_preencher_template/) | Arquivos auxiliares para preenchimento do template acadêmico. |
+| `DOCS/Detalhamento - Engenharia.pdf` | [referencias_academicas/Detalhamento - Engenharia.pdf](referencias_academicas/Detalhamento%20-%20Engenharia.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |
+| `DOCS/BD PI.pdf` | [referencias_academicas/BD PI.pdf](referencias_academicas/BD%20PI.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |
+| `DOCS/BancoDeDados.png` | [referencias_academicas/BancoDeDados.png](referencias_academicas/BancoDeDados.png) | Diagrama antigo de banco movido da raiz de `DOCS/`. |
+| `DOCS/Matriz Raci.pdf` | [referencias_academicas/Matriz Raci.pdf](referencias_academicas/Matriz%20Raci.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |
+| `DOCS/Plano de comunicação e gerenciamento de risco (1).pdf` | [referencias_academicas/Plano de comunicação e gerenciamento de risco (1).pdf](referencias_academicas/Plano%20de%20comunica%C3%A7%C3%A3o%20e%20gerenciamento%20de%20risco%20%281%29.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |
+| `DOCS/Infra_S__nome.png` | [referencias_academicas/Infra_S__nome.png](referencias_academicas/Infra_S__nome.png) | Imagem histórica de infraestrutura movida da raiz de `DOCS/`. |
+| `DOCS/Untitled diagram-2026-09-30-133907.png` | [referencias_academicas/Untitled diagram-2026-09-30-133907.png](referencias_academicas/Untitled%20diagram-2026-09-30-133907.png) | Diagrama antigo sem título movido da raiz de `DOCS/`. |
+| `DOCS/Encerramento do projeto.pdf` | [referencias_academicas/Encerramento do projeto.pdf](referencias_academicas/Encerramento%20do%20projeto.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |
+| `DOCS/Relatório de Lições Aprendidas.pdf` | [referencias_academicas/Relatório de Lições Aprendidas.pdf](referencias_academicas/Relat%C3%B3rio%20de%20Li%C3%A7%C3%B5es%20Aprendidas.pdf) | Documento acadêmico histórico movido da raiz de `DOCS/`. |

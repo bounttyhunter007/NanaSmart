@@ -30,4 +30,4 @@ Abstract Factory e Decorator GoF continuam identificados como padrões sem imple
 
 As ilustrações são analogias visuais geradas por IA, não capturas das páginas do sistema. Os exemplos de código e os vínculos com a interface foram conferidos nos arquivos do projeto.
 
-A versão v3 permanece no repositório como referência anterior. Os arquivos temporários de montagem e validação não fazem parte da apresentação publicada.
+A versão v3 e os rascunhos anteriores (`NanaSmart_Padroes_Paginas_Funcoes_v3.pptx`, `NanaSmart_Padroes_Projeto_v4.pptx` e `NanaSmart_Padroes_Projeto_v5.pptx`) foram arquivados em [../../old/apresentacoes/](../../old/apresentacoes/). Os arquivos temporários de montagem e validação foram movidos para [../../old/ferramentas_build/nanamart-deck-build/](../../old/ferramentas_build/nanamart-deck-build/).

@@ -4,7 +4,7 @@ Esta pasta contém os itens **3, 4 e 5** do modelo de entrega anexado, separados
 
 ## Arquivos para preencher o template
 
-Use a subpasta [Para_preencher_template](Para_preencher_template/): ela contém imagens compactas sem cabeçalho ou rodapé, os textos dos campos 3.2 e 5.2 e a tabela do campo 4.2. Abra [Conteudo_para_copiar.html](Para_preencher_template/Conteudo_para_copiar.html) no navegador para selecionar e copiar a tabela formatada e visualizar os campos na ordem do anexo. As orientações estão em [COMO_PREENCHER.txt](Para_preencher_template/COMO_PREENCHER.txt).
+Use a subpasta arquivada [Para_preencher_template](../old/diagramas_e_templates/Para_preencher_template/): ela contém imagens compactas sem cabeçalho ou rodapé, os textos dos campos 3.2 e 5.2 e a tabela do campo 4.2. Abra [Conteudo_para_copiar.html](../old/diagramas_e_templates/Para_preencher_template/Conteudo_para_copiar.html) no navegador para selecionar e copiar a tabela formatada e visualizar os campos na ordem do anexo. As orientações estão em [COMO_PREENCHER.txt](../old/diagramas_e_templates/Para_preencher_template/COMO_PREENCHER.txt).
 
 O gerador dessa versão está em [fontes/gerar_para_template.py](fontes/gerar_para_template.py) e utiliza também Pillow. Os arquivos abaixo mantêm a versão anterior dos diagramas completos.
 
