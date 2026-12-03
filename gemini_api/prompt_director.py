@@ -42,7 +42,16 @@ class PromptDirector:
         builder.com_contexto(context_str)
         financial = context.get('financial_summary', {})
         if financial.get('top_equipment_costs'):
-            builder.com_ordens(financial['top_equipment_costs'], "EQUIPAMENTOS COM MAIOR CUSTO")
+            builder.com_financeiro(financial['top_equipment_costs'], "EQUIPAMENTOS COM MAIOR CUSTO")
         builder.com_instrucoes(instruction)
         builder.com_pergunta(message)
+        return builder.build()
+
+    @staticmethod
+    def montar_tendencia(builder: PromptBuilder, context_str: str, instruction: str, message: str = "") -> Prompt:
+        builder.reset()
+        builder.com_contexto(context_str)
+        builder.com_instrucoes(instruction)
+        if message and message.strip():
+            builder.com_pergunta(message)
         return builder.build()

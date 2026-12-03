@@ -3,7 +3,7 @@
 from dotenv import load_dotenv
 from .adapters import get_ai_adapter
 
-load_dotenv(override=True)
+load_dotenv()
 
 
 def get_gemini_client():

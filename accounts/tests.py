@@ -207,3 +207,14 @@ class PermissionPolicyFactoryTests(APITestCase):
         policy = PermissionPolicyFactory.create('gestor_or_readonly')
         self.assertTrue(policy.can_access(self.tecnico, 'GET'))
         self.assertFalse(policy.can_access(self.tecnico, 'POST'))
+
+    def test_factory_rejects_invalid_policy_registration(self):
+        with self.assertRaises(TypeError):
+            PermissionPolicyFactory.register('invalida', object())
+
+    def test_authenticated_no_delete_for_tecnico_policy(self):
+        policy = PermissionPolicyFactory.create('authenticated_no_delete_for_tecnico')
+        self.assertTrue(policy.can_access(self.tecnico, 'GET'))
+        self.assertFalse(policy.can_access(self.tecnico, 'POST'))
+        self.assertFalse(policy.can_access(self.tecnico, 'DELETE'))
+        self.assertTrue(policy.can_access(self.gestor, 'DELETE'))

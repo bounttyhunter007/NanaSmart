@@ -6,6 +6,8 @@ from django.utils import timezone
 from .models import Sensor, Telemetria, TrendConfig
 
 
+ITERATOR_CHUNK_SIZE = 500
+
 CONFIG_FIELDS = (
     'periodo_horas', 'num_leituras', 'minimo_leituras', 'duracao_minima_minutos',
     'persistencia_minima', 'r2_minimo', 'direcao_alerta', 'sensibilidade', 'ativo',
@@ -42,7 +44,7 @@ def _select_sample(rows, maximum, minimum_minutes):
     count = rises = falls = 0
     mean_x = mean_y = sxx = syy = sxy = 0.0
     duration_seconds = minimum_minutes * 60
-    for row in rows.iterator(chunk_size=500):
+    for row in rows.iterator(chunk_size=ITERATOR_CHUNK_SIZE):
         stamp, value = row['timestamp'], row['valor']
         if value is None or not math.isfinite(value) or stamp == previous_stamp:
             continue

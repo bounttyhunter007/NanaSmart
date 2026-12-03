@@ -19,7 +19,7 @@ class PromptBuilder(ABC):
         pass
 
     @abstractmethod
-    def com_financeiro(self, dados: list) -> 'PromptBuilder':
+    def com_financeiro(self, dados: list, titulo: str = "EQUIPAMENTOS COM MAIOR CUSTO") -> 'PromptBuilder':
         pass
 
     @abstractmethod
@@ -80,9 +80,12 @@ class PromptBuilderConcreto(PromptBuilder):
                 self._blocos.append("\nTELEMETRIA RECENTE:\n" + "\n".join(truncadas))
         return self
 
-    def com_financeiro(self, blocos_financeiros: list) -> 'PromptBuilder':
-        if blocos_financeiros:
-            self._blocos.append("\n".join(blocos_financeiros))
+    def com_financeiro(self, dados: list, titulo: str = "EQUIPAMENTOS COM MAIOR CUSTO") -> 'PromptBuilder':
+        if dados:
+            linhas = [f"- {linha}" if not linha.startswith("-") else linha for linha in dados]
+            truncadas = self._truncar(linhas, self._max_linhas)
+            if truncadas:
+                self._blocos.append(f"\n{titulo}:\n" + "\n".join(truncadas))
         return self
 
     def com_instrucoes(self, texto: str) -> 'PromptBuilder':

@@ -1,3 +1,5 @@
+import logging
+
 from accounts.permissions import IsOperationalUser
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -29,6 +31,8 @@ from .serializers import (
     PromptConfigSerializer,
     PromptAnaliseOSSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CanConfigureOsAnalysis(BasePermission):
@@ -259,6 +263,7 @@ class GeminiBaseView(APIView):
             response_text, model_used = self.run_gemini(system_instruction, user_prompt, history)
             return Response({"response": response_text, "model_used": model_used})
         except Exception as e:
+            logger.exception("Erro ao gerar resposta da IA em %s", self.__class__.__name__)
             return Response({"response": f"Erro ao gerar resposta da IA: {e}"})
 
 

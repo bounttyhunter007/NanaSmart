@@ -234,3 +234,60 @@ class GeminiApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['model_used'], 'teste')
         mock_generate.assert_called_once()
+
+    def test_prompt_director_montar_financeiro_uses_com_financeiro(self):
+        from .prompt_builder_pattern import PromptBuilderConcreto
+        from .prompt_director import PromptDirector
+
+        builder = PromptBuilderConcreto()
+        context = {'financial_summary': {'top_equipment_costs': ['Bomba A: R$ 1500.00']}}
+        prompt = PromptDirector.montar_financeiro(
+            builder, context, 'CONTEXTO FINANCEIRO', 'INSTRUÇÃO', 'Como reduzir custos?'
+        )
+        texto = prompt.obter_texto()
+        self.assertIn('EQUIPAMENTOS COM MAIOR CUSTO:', texto)
+        self.assertIn('- Bomba A: R$ 1500.00', texto)
+        self.assertIn('PERGUNTA DO USUÁRIO:\nComo reduzir custos?', texto)
+
+    def test_build_trend_analysis_prompt_uses_director_and_builder(self):
+        from .prompt_builder import build_trend_analysis_prompt
+
+        trend_data = {
+            'sensor_info': {
+                'nome': 'Temp-01',
+                'tipo_display': 'Temperatura',
+                'equipamento_nome': 'Bomba Teste',
+                'unidade_medida': '°C',
+                'limite_alerta': 80.0,
+            },
+            'direction': 'increasing',
+            'slope_per_hour': 2.5,
+            'current_value': 72.0,
+            'risk_level': 'alto',
+            'projected_breach_hours': 3.2,
+            'readings_count': 12,
+            'readings_summary': [{'valor': 70.0}, {'valor': 72.0}],
+        }
+        texto = build_trend_analysis_prompt(self.gestor, {}, 'Verificar urgência', trend_data=trend_data)
+        self.assertIn('DADOS DE TENDÊNCIA DO SENSOR:', texto)
+        self.assertIn('INSTRUÇÃO:', texto)
+        self.assertIn('PERGUNTA DO USUÁRIO:\nVerificar urgência', texto)
+
+    def test_gemini_adapter_build_contents_translates_history_and_prompt(self):
+        from .adapters import GeminiAdapter
+
+        adapter = GeminiAdapter()
+        contents = adapter._build_contents(
+            'Pergunta atual',
+            history=[
+                {'role': 'user', 'text': 'Oi'},
+                {'role': 'assistant', 'text': 'Olá, como posso ajudar?'},
+            ],
+        )
+        self.assertEqual(len(contents), 3)
+        self.assertEqual(contents[0].role, 'user')
+        self.assertEqual(contents[0].parts[0].text, 'Oi')
+        self.assertEqual(contents[1].role, 'model')
+        self.assertEqual(contents[1].parts[0].text, 'Olá, como posso ajudar?')
+        self.assertEqual(contents[2].role, 'user')
+        self.assertEqual(contents[2].parts[0].text, 'Pergunta atual')

@@ -1,11 +1,6 @@
 from .prompt_builder_pattern import PromptBuilderConcreto
 from .prompt_director import PromptDirector
 
-def _truncate_lines(lines, max_lines=15):
-    if len(lines) <= max_lines:
-        return lines
-    return lines[:max_lines] + [f"... ({len(lines) - max_lines} itens adicionais omitidos)"]
-
 
 # ─── Original (default) prompt texts ────────────────────────────────────────
 # These are the built-in defaults that are used when no custom prompt is set.
@@ -409,11 +404,9 @@ def build_trend_analysis_prompt(user, context, message, trend_data=None):
         readings_str = ", ".join([f"{r['valor']}" for r in recent])
         blocks.append(f"- Últimos valores: [{readings_str}]")
 
+    context_str = "\n".join(blocks)
     instruction = _get_effective_text('trend_analysis', empresa_id=getattr(user, 'empresa_id', None))
-    blocks += [f"\n{instruction}"]
-
-    if message and message.strip():
-        blocks += ["\nOBSERVAÇÃO ADICIONAL DO USUÁRIO:", message]
-
-    return "\n".join(blocks)
+    builder = PromptBuilderConcreto()
+    prompt = PromptDirector.montar_tendencia(builder, context_str, instruction, message)
+    return prompt.obter_texto()
 

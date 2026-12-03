@@ -42,6 +42,48 @@ class GeminiAdapter(AssistenteAdapter):
     def is_available(self) -> bool:
         return self.get_client() is not None
 
+    def _build_contents(self, user_prompt: str, history=None) -> list[types.Content]:
+        """Converte o histórico e o prompt da aplicação para o formato Content/Part do SDK."""
+        contents = []
+        if history:
+            for item in history:
+                role = "user" if item.get("role") == "user" else "model"
+                contents.append(
+                    types.Content(
+                        role=role,
+                        parts=[types.Part.from_text(text=item.get("text", ""))],
+                    )
+                )
+
+        contents.append(
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=user_prompt)],
+            )
+        )
+        return contents
+
+    def _build_config(
+        self,
+        system_instruction,
+        temperature,
+        response_mime_type=None,
+        response_schema=None,
+    ) -> types.GenerateContentConfig:
+        """Traduz parâmetros de geração da aplicação para GenerateContentConfig."""
+        config_kwargs = {
+            "system_instruction": system_instruction,
+            "temperature": temperature,
+        }
+        if response_mime_type:
+            config_kwargs["response_mime_type"] = response_mime_type
+        if response_schema is not None:
+            if isinstance(response_schema, dict) and "response_json_schema" in types.GenerateContentConfig.model_fields:
+                config_kwargs["response_json_schema"] = response_schema
+            else:
+                config_kwargs["response_schema"] = response_schema
+        return types.GenerateContentConfig(**config_kwargs)
+
     def generate_content(
         self,
         system_instruction,
@@ -63,40 +105,17 @@ class GeminiAdapter(AssistenteAdapter):
                 "gemini-flash-latest",
             ]
 
-        contents = []
-        if history:
-            for item in history:
-                role = "user" if item.get("role") == "user" else "model"
-                contents.append(
-                    types.Content(
-                        role=role,
-                        parts=[types.Part.from_text(text=item.get("text", ""))],
-                    )
-                )
-
-        contents.append(
-            types.Content(
-                role="user",
-                parts=[types.Part.from_text(text=user_prompt)],
-            )
+        contents = self._build_contents(user_prompt, history=history)
+        config = self._build_config(
+            system_instruction=system_instruction,
+            temperature=temperature,
+            response_mime_type=response_mime_type,
+            response_schema=response_schema,
         )
-
-        config_kwargs = {
-            "system_instruction": system_instruction,
-            "temperature": temperature,
-        }
-        if response_mime_type:
-            config_kwargs["response_mime_type"] = response_mime_type
-        if response_schema is not None:
-            if isinstance(response_schema, dict) and "response_json_schema" in types.GenerateContentConfig.model_fields:
-                config_kwargs["response_json_schema"] = response_schema
-            else:
-                config_kwargs["response_schema"] = response_schema
 
         last_error = None
         for model_name in model_candidates:
             try:
-                config = types.GenerateContentConfig(**config_kwargs)
                 response = client.models.generate_content(
                     model=model_name,
                     contents=contents,

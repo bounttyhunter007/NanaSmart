@@ -8,7 +8,7 @@ def vincular_ordem_servico_ao_alerta(sender, instance, created, raw=False, **kwa
     """
     Encaminha ocorrências ativas ao serviço, sem encerrar ordens na recuperação.
     """
-    # Só processa se o alerta estiver ativo e for novo ou escalado
+    # Processa somente alertas ativos, ignorando carregamentos brutos (fixtures).
     if raw or instance.status != 'ativo':
         return
 

@@ -12,7 +12,7 @@ def visible_work_orders(user, queryset=None):
         return qs
     if not user.empresa_id:
         return qs.none()
-    qs = qs.filter(equipamento__empresa_id=user.empresa_id)
+    condicao = Q(equipamento__empresa_id=user.empresa_id)
     if user.tipo_usuario == 'tecnico':
-        qs = qs.filter(Q(responsavel=user) | Q(responsavel__isnull=True))
-    return qs
+        condicao &= Q(responsavel=user) | Q(responsavel__isnull=True)
+    return qs.filter(condicao)

@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from django.http import HttpResponse
 
 from .base_exporter import Exportador
 from .csv_exporter import ExportadorCSV
@@ -13,6 +14,11 @@ class CriadorExportador(ABC):
     def criar_exportador(self) -> Exportador:
         """Cria o exportador escolhido pelo criador concreto."""
         raise NotImplementedError
+
+    def exportar(self, nome: str, titulo: str, colunas: list, linhas: list) -> HttpResponse:
+        """Executa a exportação delegando a criação do produto ao Factory Method."""
+        exportador = self.criar_exportador()
+        return exportador.exportar(nome, titulo, colunas, linhas)
 
 
 class CriadorExportadorCSV(CriadorExportador):
