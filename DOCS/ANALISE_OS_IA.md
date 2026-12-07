@@ -37,3 +37,4 @@ node --test FrontATT/order-analysis.test.cjs FrontATT/abc.test.cjs FrontATT/live
 ```
 
 Esses testes simulam o Gemini e verificam permissões, isolamento de empresas e histórico, padrão e restauração, falhas, acionamento manual e descarte de respostas atrasadas. Não fazem chamadas reais ao provedor.
+s
